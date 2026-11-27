@@ -29,7 +29,7 @@ async def test_a_file_is_put_read_moved_to_where_files_are_kept_and_deleted(blob
 
     await blobs.delete("files/c_1/f_1")
     await blobs.delete("files/c_1/f_1")  # deleting what is not there is not an error
-    assert not [key for key in fake_bucket.objects if "c_1" in key]
+    assert not [key for key in fake_bucket.objects if "/c_1/" in key]  # exactly this test's own
 
 
 async def test_the_scans_verdict_is_read_from_its_tag_and_anything_but_clean_is_not_clean(blobs, fake_bucket):
