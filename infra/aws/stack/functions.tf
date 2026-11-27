@@ -41,7 +41,6 @@ resource "random_id" "code" {
 }
 
 #trivy:ignore:AWS-0089 Access logs for a bucket that holds only our own published code would cost more than they tell
-#trivy:ignore:AWS-0132 Encrypted with S3's own keys; customer-managed keys come with production (infra/aws/SETUP.md)
 resource "aws_s3_bucket" "code" {
   bucket        = "${var.name}-code-${random_id.code.hex}"
   force_destroy = true
@@ -54,6 +53,7 @@ resource "aws_s3_bucket_versioning" "code" {
   }
 }
 
+#trivy:ignore:AWS-0132 Encrypted with S3's own keys; customer-managed keys come with production (infra/aws/SETUP.md)
 resource "aws_s3_bucket_server_side_encryption_configuration" "code" {
   bucket = aws_s3_bucket.code.id
   rule {

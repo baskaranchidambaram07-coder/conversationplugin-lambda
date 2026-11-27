@@ -8,13 +8,13 @@ resource "random_id" "files" {
 }
 
 #trivy:ignore:AWS-0089 Access logs come with production; every upload and download is logged by the server that allows it
-#trivy:ignore:AWS-0132 Encrypted with S3's own keys; customer-managed keys come with production (infra/aws/SETUP.md)
 #trivy:ignore:AWS-0090 A file is written once and never changed, so there are no earlier versions to keep
 resource "aws_s3_bucket" "files" {
   bucket        = "${var.name}-files-${random_id.files.hex}"
   force_destroy = !var.protect_data
 }
 
+#trivy:ignore:AWS-0132 Encrypted with S3's own keys; customer-managed keys come with production (infra/aws/SETUP.md)
 resource "aws_s3_bucket_server_side_encryption_configuration" "files" {
   bucket = aws_s3_bucket.files.id
   rule {
