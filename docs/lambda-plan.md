@@ -165,7 +165,7 @@ Still to be measured: how long the scan takes on a busy day, whether the databas
 ## 6. What the product owner must do
 
 1. ~~Publish two IAM policies and attach the deployer to the deploying user.~~ Done on 27 November 2026.
-2. **Look at the redesigned console** and say what to change.
+2. **Look at the redesigned console** and say what to change. It is built and on the development environment; its direction was chosen without the owner seeing alternatives, so this look is the review.
 
 ## 7. Progress
 
@@ -178,7 +178,7 @@ Still to be measured: how long the scan takes on a busy day, whether the databas
 - [x] Backend: voice link; the voice socket removed
 - [x] Backend: Lambda entry (secrets, headers, connections), `ops` function
 - [x] Chat: upload in three steps, voice straight to Transcribe, body hash
-- [ ] Console: redesign
+- [x] Console: redesign (a board line that says what is live; five stops, with Sites and install together before Go live)
 - [x] Infrastructure: Terraform, IAM policies, packaging, scripts
 - [x] Pipeline: eight jobs on every change, all passing; its own release to dev is a later step (`infra/aws/README.md`)
 - [x] Guides: setup, tech stack, costs, threat model, voice
