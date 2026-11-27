@@ -360,7 +360,7 @@ export const strings = {
     "identity.secret": "Shared secret",
   } as Record<string, string>,
   firstPublish: "Nothing is live yet. Publishing makes the chat appear on the pages that carry its code.",
-  needsSite: "No site may show this chat yet, so it cannot go live. Name at least one site first.",
+  needsSite: "No site may show this chat yet, so it cannot be published. Name at least one site first.",
   openStep: (step: string) => `Open ${step}`,
   liveOn: (sites: string[]) => `It may appear on ${sites.join(", ")}.`,
   toPublish: "Visitors still see the live version. These changes are waiting:",

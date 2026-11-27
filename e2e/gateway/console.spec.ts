@@ -161,7 +161,7 @@ test("a new widget: a connection added and tested, who may chat, then its draft,
   const draft = (await api("GET", `/widgets/${created[0].widget_id}/draft`)) as { document: { allowed_domains: string[] } };
   expect(draft.document.allowed_domains).toEqual([]);
   await stop(page, "Go live").click();
-  await expect(page.getByText("No site may show this chat yet, so it cannot go live.")).toBeVisible();
+  await expect(page.getByText("No site may show this chat yet, so it cannot be published.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Publish/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Open Sites and install" }).click();
   await expect(page).toHaveURL(new RegExp("/install$"));

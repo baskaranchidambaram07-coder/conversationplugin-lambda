@@ -2011,8 +2011,7 @@ details[open] > summary::after {
 
 /* Go live: where the line ends. What stands, what waits, and the versions. */
 
-.golive h3,
-.said h3 {
+.golive h3 {
   font-size: 16px;
   font-weight: 600;
 }
