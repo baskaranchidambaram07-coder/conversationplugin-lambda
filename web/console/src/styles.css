@@ -874,8 +874,8 @@ code {
 
 .widgets a {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "state next" "title title" "meta meta";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "state" "title" "meta" "next";
   align-items: center;
   gap: 4px 20px;
   padding: 16px 10px;
@@ -897,6 +897,7 @@ code {
 .widgets .cell {
   grid-area: state;
   margin-block-end: 4px;
+  white-space: nowrap;
 }
 
 .widgets b {
@@ -917,6 +918,8 @@ code {
 
 .onward {
   grid-area: next;
+  justify-self: start;
+  margin-block-start: 6px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -928,6 +931,11 @@ code {
 
 .onward .glyph {
   transition: translate 0.2s var(--ease);
+}
+
+/* A live widget has no next thing: on a phone, where the next thing has a line of its own, its arrow goes. */
+.onward.bare {
+  display: none;
 }
 
 .widgets a:hover .onward .glyph {
@@ -2014,7 +2022,7 @@ details[open] > summary::after {
 
 .liveness h3 {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   font-size: 24px;
   font-stretch: 92%;
@@ -2024,6 +2032,7 @@ details[open] > summary::after {
 .liveness h3 .lamp {
   inline-size: 12px;
   block-size: 12px;
+  margin-block-start: 0.36em;
 }
 
 .liveness .note:empty,
@@ -2243,14 +2252,40 @@ details[open] > summary::after {
     font-size: 56px;
   }
 
-  .widgets a {
-    grid-template-columns: 13.5em minmax(0, 1fr) auto;
-    grid-template-areas: "state title next" "state meta next";
-    gap: 2px 20px;
+  .widgets {
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    column-gap: 28px;
   }
 
-  .widgets .cell {
+  .widgets li,
+  .widgets a {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .widgets a {
+    grid-template-areas: "state title next" "state meta meta";
+    row-gap: 2px;
+  }
+
+  .widgets .cell,
+  .onward {
     margin: 0;
+  }
+
+  .onward,
+  .onward.bare {
+    display: inline-flex;
+    justify-self: end;
+  }
+
+  /* A browser without subgrid gives the state a fixed cell wide enough for the longest. */
+  @supports not (grid-template-columns: subgrid) {
+    .widgets a {
+      grid-template-columns: 13.5em minmax(0, 1fr) auto;
+      column-gap: 28px;
+    }
   }
 
   .organisations button {
@@ -2432,15 +2467,6 @@ details[open] > summary::after {
     padding-inline-start: 0;
     background: var(--page); /* over the line, which runs on behind */
     position: relative;
-  }
-
-  .widgets a {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "state" "title" "meta" "next";
-  }
-
-  .onward {
-    margin-block-start: 6px;
   }
 }
 

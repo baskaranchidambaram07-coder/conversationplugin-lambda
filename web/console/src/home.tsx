@@ -102,7 +102,7 @@ export function Home(props: {
                           {row.version === null ? t.draftOnly : t.version(row.version)}
                           {row.draft && ` · ${t.lastChanged(row.draft.updated_at, row.draft.updated_by)}`}
                         </small>
-                        <span className="onward" aria-hidden="true">
+                        <span className={state === "live" ? "onward bare" : "onward"} aria-hidden="true">
                           {state !== "live" && t.nextFor[state]}
                           <Glyph path={ICON.on} />
                         </span>
