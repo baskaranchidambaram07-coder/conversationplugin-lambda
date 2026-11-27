@@ -32,6 +32,13 @@ Raised by the hand it beat:
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+## Finish
+
+Reviewed on 27 November 2026 by the finish reviewer from captures at 1440, 1280, 900 and 390px in both themes: "fix" with eight material fixes, all made; two verdict passes; "ship" on the scored fixes. Recorded in DESIGN.md and its sidecar the same day. Never evidenced in a still, so still to be looked at in a browser: the flap and the rise, the board line's action bringing an open stop back into view, and focus, error and loading states.
+
 ## Unresolved
+
+- On a phone the chat's preview sits under the whole Look form, far from the fields it reflects, as it did before the redesign.
+- The board line does not stay at the top on a phone or a short window; there the state is said at the top of each page and at the end of the line.
 
 - Rebuild the console on `@purple-fabric/ui` once the package can be installed, if the owner then wants the design language's own components back.
