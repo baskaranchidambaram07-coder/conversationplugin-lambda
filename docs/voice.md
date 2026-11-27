@@ -87,9 +87,11 @@ Spoken replies through the browser's own voices (`speechSynthesis`) are the fall
 This works in every supported browser:
 
 - **Listening.**
-  - The chat asks the gateway for a link (`POST /v1/voice/listen`). The gateway checks who may speak, then signs the address of the speech service's own WebSocket, good for one utterance.
-  - The chat records 16 kHz 16-bit mono audio with an AudioWorklet and sends 100 ms frames (3,200 bytes) to that socket, in the service's own framing.
+  - The microphone comes first. The chat records 16 kHz 16-bit mono audio with an AudioWorklet, in 100 ms frames (3,200 bytes). A visitor may take their time over the browser's prompt, and the speech service gives up on a socket that stays silent (after about 15 seconds on Transcribe, a figure not confirmed here), so nothing is asked of the gateway or the service until the microphone is open. A refused or missing microphone asks for no link.
+  - Then the chat asks the gateway for a link (`POST /v1/voice/listen`). The gateway checks who may speak, then signs the address of the speech service's own WebSocket, good for one utterance.
+  - The chat opens that socket and sends its frames there, in the service's own framing. Frames recorded while the socket was opening are kept, the last 3 seconds of them, and sent first, in order, so the visitor's first words are not lost.
   - Partial and final text come back on the same socket. The gateway hears none of it.
+  - The end-of-speech rule runs from the first frame recorded. A visitor who has finished before the socket opens is heard as having said nothing, and can speak again.
 - **Speaking.**
   - A question sent with `speak: true` makes the gateway read the answer aloud as it streams. Its speakable text is cut into pieces, each piece is synthesised (two ahead at most), and the audio comes back in the answer's own stream as `speech.audio` events, in order. The chat plays them through Web Audio.
   - Because the gateway reads only its own agent's answers, it can never become a free text-to-speech service for anyone who calls it.
@@ -131,9 +133,11 @@ sequenceDiagram
     participant S as Speech service
     participant P as PF agent
     V->>C: presses the voice button
+    C-->>V: the browser's microphone prompt, where it asks
+    V->>C: allows the microphone: recording starts
     C->>G: asks for a link, with its session token
     G-->>C: the speech service's socket address, signed for one utterance
-    C->>S: opens the socket
+    C->>S: opens the socket, and sends what was recorded meanwhile
     loop while speaking
         C->>S: 100 ms audio frame
         S-->>C: partial text, shown in the box
@@ -326,7 +330,7 @@ How they are chosen:
 - **19 November, without the permission:** Polly and Transcribe both accepted our signature and refused only for lack of permission. Transcribe's refusal came back as an event-stream frame, which our code read.
 - **24 November, with it, speaking:** on the hosted sample page, a voice conversation through the dev gateway had every piece of its answer voiced by Polly (ten of ten, as MP3).
 - **24 November, with it, listening:** from the build machine, the gateway's own Transcribe code heard an en-GB recording word for word. From the dev gateway the connection timed out: its security group let it out on port 443 only. A rule was added for that; listening through dev is to be checked once the rule is applied.
-- **27 November, the Lambda build:** the chat's own framing holds the same bytes in its tests as the gateway's (`web/widget/tests/voice/eventstream.test.ts`, `backend/tests/test_aws_speech.py`), and the browser journeys speak to the stand-in. A browser has not yet spoken to Transcribe itself: to be checked on dev, with how long Transcribe keeps a socket open before the first audio (the visitor may still be answering the microphone prompt).
+- **27 November, the Lambda build:** the chat's own framing holds the same bytes in its tests as the gateway's (`web/widget/tests/voice/eventstream.test.ts`, `backend/tests/test_aws_speech.py`), and the browser journeys speak to the stand-in. A browser has not yet spoken to Transcribe itself: to be checked on dev. The socket is opened only once the microphone is recording, so the time a visitor takes over the microphone prompt no longer counts against Transcribe's wait for the first audio.
 
 ## 11. Sources
 

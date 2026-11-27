@@ -137,16 +137,20 @@ async function capture(context: AudioContext, onFrame: (pcm: ArrayBuffer, level:
 const KINDS: Partial<Record<ApiError["code"], VoiceProblem["kind"]>> = { rate_limited: "busy", session_expired: "ended" };
 const AUDIO = { ":content-type": "application/octet-stream", ":event-type": "AudioEvent", ":message-type": "event" };
 const HEARD_CHARACTERS = 4000; // as long as a question may be
+const EARLY_FRAMES = 30; // the 3 seconds of audio kept while the socket opens
 
 type Result = { Alternatives?: { Transcript?: string }[]; IsPartial?: boolean };
 
 /** Hears one utterance at the speech service (docs/lambda-plan.md, 3.2): the gateway signs the socket's address, the
- *  audio goes there in AWS's event-stream frames, and what was heard comes back the same way. */
+ *  audio goes there in AWS's event-stream frames, and what was heard comes back the same way. The microphone starts
+ *  first: the service gives up on a socket that stays silent, and a visitor may take their time over the browser's
+ *  prompt. */
 export function listenWithService(api: Api, context: AudioContext, options: Options): Listening {
   let socket: WebSocket | null = null;
   let stopCapture = () => {};
   let finished = false;
   let lost = false;
+  let early: ArrayBuffer[] | null = []; // captured before the socket opened, oldest first; null once they are sent
   const endpoint = new Endpointer();
 
   const finish = () => {
@@ -158,72 +162,76 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
   };
 
   const result = (async () => {
-    let link: ListenLink;
+    stopCapture = await capture(
+      context,
+      (pcm, level) => {
+        options.onLevel?.(level);
+        if (finished) return;
+        if (!early) {
+          if (socket?.readyState === WebSocket.OPEN) socket.send(frame(AUDIO, new Uint8Array(pcm)));
+        } else if (early.push(pcm) > EARLY_FRAMES) early.shift(); // only the latest are worth sending late
+        if (endpoint.push(level, 100)) finish();
+      },
+      () => {
+        lost = true;
+        finish();
+      },
+    );
     try {
-      link = await api.listen(options.language);
-    } catch (failure) {
-      const code = failure instanceof Failure ? failure.error?.code : undefined;
-      throw new VoiceProblem((code && KINDS[code]) || "unavailable");
-    }
-    if (finished) return "";
-    const open = (socket = new WebSocket(link.url));
-    open.binaryType = "arraybuffer";
-    await new Promise<void>((opened, refused) => {
-      open.onopen = () => opened();
-      open.onerror = () => (finished ? opened() : refused(new VoiceProblem("unavailable")));
-    });
-    if (finished) {
-      open.close(); // stopped before anything could be heard
-      return "";
-    }
-    const heard = new Promise<string>((resolve, reject) => {
-      const done: string[] = []; // the finished stretches of speech, in the order they came
-      let partial = ""; // the stretch still being spoken
-      let last = "";
-      open.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-        try {
-          const { headers, payload } = unframe(new Uint8Array(event.data));
-          if (headers[":message-type"] === "exception") {
-            return reject(new VoiceProblem(headers[":exception-type"] === "LimitExceededException" ? "busy" : "unavailable"));
-          }
-          if (headers[":event-type"] !== "TranscriptEvent") return;
-          const results: Result[] = JSON.parse(new TextDecoder().decode(payload)).Transcript?.Results ?? [];
-          for (const { Alternatives, IsPartial } of results) {
-            const words = Alternatives?.[0]?.Transcript ?? "";
-            if (IsPartial) partial = words;
-            else {
-              done.push(words);
-              partial = "";
+      if (finished) return ""; // stopped while the microphone was starting
+      let link: ListenLink;
+      try {
+        link = await api.listen(options.language);
+      } catch (failure) {
+        const code = failure instanceof Failure ? failure.error?.code : undefined;
+        throw new VoiceProblem((code && KINDS[code]) || "unavailable");
+      }
+      if (finished) return "";
+      const open = (socket = new WebSocket(link.url));
+      open.binaryType = "arraybuffer";
+      await new Promise<void>((opened, refused) => {
+        open.onopen = () => opened();
+        open.onerror = () => (finished ? opened() : refused(new VoiceProblem("unavailable")));
+      });
+      if (finished) return ""; // stopped before anything could be sent
+      for (const pcm of early ?? []) open.send(frame(AUDIO, new Uint8Array(pcm)));
+      early = null;
+      return await new Promise<string>((resolve, reject) => {
+        const done: string[] = []; // the finished stretches of speech, in the order they came
+        let partial = ""; // the stretch still being spoken
+        let last = "";
+        open.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+          try {
+            const { headers, payload } = unframe(new Uint8Array(event.data));
+            if (headers[":message-type"] === "exception") {
+              return reject(new VoiceProblem(headers[":exception-type"] === "LimitExceededException" ? "busy" : "unavailable"));
             }
+            if (headers[":event-type"] !== "TranscriptEvent") return;
+            const results: Result[] = JSON.parse(new TextDecoder().decode(payload)).Transcript?.Results ?? [];
+            for (const { Alternatives, IsPartial } of results) {
+              const words = Alternatives?.[0]?.Transcript ?? "";
+              if (IsPartial) partial = words;
+              else {
+                done.push(words);
+                partial = "";
+              }
+            }
+          } catch {
+            return reject(new VoiceProblem("unavailable")); // not a frame, or not what the service sends
           }
-        } catch {
-          return reject(new VoiceProblem("unavailable")); // not a frame, or not what the service sends
-        }
-        const text = [...done, partial].filter(Boolean).join(" ").trim().slice(0, HEARD_CHARACTERS);
-        if (text !== last) options.onText((last = text));
-      };
-      open.onclose = () => (lost ? reject(new VoiceProblem("lost")) : resolve(last));
-    });
-    try {
-      stopCapture = await capture(
-        context,
-        (pcm, level) => {
-          options.onLevel?.(level);
-          if (!finished && open.readyState === WebSocket.OPEN) open.send(frame(AUDIO, new Uint8Array(pcm)));
-          if (endpoint.push(level, 100)) finish();
-        },
-        () => {
-          lost = true;
-          finish();
-        },
-      );
-    } catch (error) {
-      open.close();
-      throw error;
+          const text = [...done, partial].filter(Boolean).join(" ").trim().slice(0, HEARD_CHARACTERS);
+          if (text !== last) options.onText((last = text));
+        };
+        open.onclose = () => resolve(last);
+      });
+    } finally {
+      stopCapture(); // however it ended, the microphone and the socket are let go
+      socket?.close();
     }
-    if (finished) stopCapture();
+  })().then((heard) => {
+    if (lost) throw new VoiceProblem("lost"); // whether or not the socket had opened by then
     return heard;
-  })();
+  });
 
   return {
     result,
