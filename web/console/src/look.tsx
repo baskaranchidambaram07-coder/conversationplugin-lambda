@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { call } from "./api";
 import { Field } from "./editors";
 import { strings as t } from "./strings";
+import { Glyph, ICON } from "./ui";
 
 export type Look = {
   title?: string;
@@ -99,190 +100,199 @@ export function LookEditor(props: {
   return (
     <fieldset className="editor" disabled={readOnly}>
       <legend className="hidden">{t.station.look}</legend>
-      <Field label={t.title}>
-        {(id) => <input id={id} type="text" maxLength={80} value={value.title ?? ""} onChange={(event) => change({ title: event.target.value })} />}
-      </Field>
-      <Field label={t.welcome} hint={t.welcomeHint}>
-        {(id) => (
-          <textarea
-            id={id}
-            rows={3}
-            maxLength={1000}
-            value={value.welcome_message ?? ""}
-            onChange={(event) => change({ welcome_message: event.target.value || null })}
-          />
-        )}
-      </Field>
-      <fieldset>
-        <legend>{t.questions}</legend>
-        <p className="hint">{t.questionsHint}</p>
-        <ol className="questions">
-          {slots.map((question, index) => (
-            <li key={index}>
-              <input
-                type="text"
-                maxLength={200}
-                aria-label={t.question(index + 1)}
-                value={question}
-                onChange={(event) => {
-                  const next = [...slots];
-                  next[index] = event.target.value;
-                  while (next.length && !next.at(-1)) next.pop(); // an emptied question keeps its place; saving drops it
-                  change({ suggested_prompts: next });
-                }}
-              />
-            </li>
-          ))}
-        </ol>
-      </fieldset>
-      <Field label={t.colour} hint={t.colourHint}>
-        {(id) => (
-          <div className="inline colour">
-            <input
-              type="color"
-              aria-label={t.colourPicker}
-              value={isColor(colour) ? colour.toLowerCase() : "#0047ab"}
-              onChange={(event) => change({ brand_color: event.target.value.toUpperCase() })}
+      <section className="group" aria-label={t.lookSays}>
+        <h3>{t.lookSays}</h3>
+        <Field label={t.title}>
+          {(id) => <input id={id} type="text" maxLength={80} value={value.title ?? ""} onChange={(event) => change({ title: event.target.value })} />}
+        </Field>
+        <Field label={t.welcome} hint={t.welcomeHint}>
+          {(id) => (
+            <textarea
+              id={id}
+              rows={3}
+              maxLength={1000}
+              value={value.welcome_message ?? ""}
+              onChange={(event) => change({ welcome_message: event.target.value || null })}
             />
+          )}
+        </Field>
+        <fieldset>
+          <legend>{t.questions}</legend>
+          <p className="hint">{t.questionsHint}</p>
+          <ol className="questions">
+            {slots.map((question, index) => (
+              <li key={index}>
+                <input
+                  type="text"
+                  maxLength={200}
+                  aria-label={t.question(index + 1)}
+                  value={question}
+                  onChange={(event) => {
+                    const next = [...slots];
+                    next[index] = event.target.value;
+                    while (next.length && !next.at(-1)) next.pop(); // an emptied question keeps its place; saving drops it
+                    change({ suggested_prompts: next });
+                  }}
+                />
+              </li>
+            ))}
+          </ol>
+        </fieldset>
+        <Field label={t.greeting} hint={t.greetingHint}>
+          {(id) => (
             <input
               id={id}
               type="text"
-              spellCheck={false}
-              maxLength={7}
-              value={colour}
-              aria-invalid={!isColor(colour)}
-              aria-describedby={`${id}-notes`}
-              onChange={(event) => change({ brand_color: event.target.value.trim() })}
+              maxLength={120}
+              value={value.greeting ?? ""}
+              onChange={(event) => change({ greeting: event.target.value || null })}
             />
-            <div id={`${id}-notes`} className="notes" aria-live="polite">
-              {notes.text && <p className="good">{notes.text}</p>}
-              {notes.warnings.map((warning) => (
-                <p key={warning} className="warn">
-                  {warning}
-                </p>
-              ))}
+          )}
+        </Field>
+        <Field label={t.notice} hint={t.noticeHint}>
+          {(id) => (
+            <input id={id} type="text" maxLength={500} value={value.ai_notice ?? ""} onChange={(event) => change({ ai_notice: event.target.value || null })} />
+          )}
+        </Field>
+      </section>
+      <section className="group" aria-label={t.lookShows}>
+        <h3>{t.lookShows}</h3>
+        <Field label={t.colour} hint={t.colourHint}>
+          {(id) => (
+            <div className="inline colour">
+              <input
+                type="color"
+                aria-label={t.colourPicker}
+                value={isColor(colour) ? colour.toLowerCase() : "#0047ab"}
+                onChange={(event) => change({ brand_color: event.target.value.toUpperCase() })}
+              />
+              <input
+                id={id}
+                type="text"
+                spellCheck={false}
+                maxLength={7}
+                value={colour}
+                aria-invalid={!isColor(colour)}
+                aria-describedby={`${id}-notes`}
+                onChange={(event) => change({ brand_color: event.target.value.trim() })}
+              />
+              <div id={`${id}-notes`} className="notes" aria-live="polite">
+                {notes.text && <p className="good">{notes.text}</p>}
+                {notes.warnings.map((warning) => (
+                  <p key={warning} className="warn">
+                    {warning}
+                  </p>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </Field>
-      <Field label={t.logo} hint={t.logoHint}>
-        {(id) => (
-          <input
-            id={id}
-            type="url"
-            spellCheck={false}
-            placeholder="https://"
-            value={value.logo_url ?? ""}
-            onChange={(event) => change({ logo_url: event.target.value.trim() || null })}
-          />
-        )}
-      </Field>
-      <Field label={t.picture} hint={t.pictureHint}>
-        {(id) => (
-          <div className="inline picture">
-            <span className="avatar" aria-hidden="true">
-              {value.avatar && <img src={`/v1/images/${value.avatar}`} alt="" />}
-            </span>
+          )}
+        </Field>
+        <Field label={t.picture} hint={t.pictureHint}>
+          {(id) => (
+            <div className="inline picture">
+              <span className="avatar" aria-hidden="true">
+                {value.avatar && <img src={`/v1/images/${value.avatar}`} alt="" />}
+              </span>
+              <input
+                id={id}
+                type="file"
+                className="hidden"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = ""; // the same file can be chosen again
+                  if (!file) return;
+                  setPicturing("sending");
+                  upload(tenant, file).then(
+                    (avatar) => {
+                      setPicturing(null);
+                      change({ avatar });
+                    },
+                    () => setPicturing("failed"),
+                  );
+                }}
+              />
+              <label htmlFor={id} className="secondary">
+                {value.avatar ? t.replacePicture : t.choosePicture}
+              </label>
+              {value.avatar && (
+                <button type="button" className="quiet" onClick={() => change({ avatar: null })}>
+                  {t.removePicture}
+                </button>
+              )}
+              <p className={picturing === "failed" ? "problem" : "hint"} role="status">
+                {picturing === "sending" ? t.sendingPicture : picturing === "failed" ? t.pictureFailed : ""}
+              </p>
+            </div>
+          )}
+        </Field>
+        <Field label={t.logo} hint={t.logoHint}>
+          {(id) => (
             <input
               id={id}
-              type="file"
-              className="hidden"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = ""; // the same file can be chosen again
-                if (!file) return;
-                setPicturing("sending");
-                upload(tenant, file).then(
-                  (avatar) => {
-                    setPicturing(null);
-                    change({ avatar });
-                  },
-                  () => setPicturing("failed"),
-                );
-              }}
+              type="url"
+              spellCheck={false}
+              placeholder="https://"
+              value={value.logo_url ?? ""}
+              onChange={(event) => change({ logo_url: event.target.value.trim() || null })}
             />
-            <label htmlFor={id} className="secondary">
-              {value.avatar ? t.replacePicture : t.choosePicture}
-            </label>
-            {value.avatar && (
-              <button type="button" className="quiet" onClick={() => change({ avatar: null })}>
-                {t.removePicture}
-              </button>
-            )}
-            <p className={picturing === "failed" ? "problem" : "hint"} role="status">
-              {picturing === "sending" ? t.sendingPicture : picturing === "failed" ? t.pictureFailed : ""}
-            </p>
-          </div>
+          )}
+        </Field>
+        <div className="grid">
+          <fieldset>
+            <legend>{t.scheme}</legend>
+            <ul className="choices">
+              {(["light", "dark", "auto"] as const).map((scheme) => (
+                <li key={scheme} className={value.color_scheme === scheme ? "chosen" : undefined}>
+                  <label>
+                    <input type="radio" name="scheme" checked={value.color_scheme === scheme} onChange={() => change({ color_scheme: scheme })} />
+                    <span>
+                      <b>{t.schemes[scheme]}</b>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+          <fieldset>
+            <legend>{t.corner}</legend>
+            <ul className="choices">
+              {(["bottom-right", "bottom-left"] as const).map((corner) => (
+                <li key={corner} className={value.launcher_position === corner ? "chosen" : undefined}>
+                  <label>
+                    <input type="radio" name="corner" checked={value.launcher_position === corner} onChange={() => change({ launcher_position: corner })} />
+                    <span>
+                      <b>{t.corners[corner]}</b>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        </div>
+      </section>
+      <section className="group" aria-label={t.lookDoes}>
+        <h3>{t.lookDoes}</h3>
+        {signedIn && (
+          <label className="check">
+            <input type="checkbox" checked={Boolean(value.history_enabled)} onChange={(event) => change({ history_enabled: event.target.checked })} />
+            <span>{t.history}</span>
+          </label>
         )}
-      </Field>
-      <Field label={t.greeting} hint={t.greetingHint}>
-        {(id) => (
-          <input
-            id={id}
-            type="text"
-            maxLength={120}
-            value={value.greeting ?? ""}
-            onChange={(event) => change({ greeting: event.target.value || null })}
-          />
-        )}
-      </Field>
-      <Field label={t.notice} hint={t.noticeHint}>
-        {(id) => (
-          <input id={id} type="text" maxLength={500} value={value.ai_notice ?? ""} onChange={(event) => change({ ai_notice: event.target.value || null })} />
-        )}
-      </Field>
-      <div className="grid">
-        <fieldset>
-          <legend>{t.scheme}</legend>
-          <ul className="choices">
-            {(["light", "dark", "auto"] as const).map((scheme) => (
-              <li key={scheme} className={value.color_scheme === scheme ? "chosen" : undefined}>
-                <label>
-                  <input type="radio" name="scheme" checked={value.color_scheme === scheme} onChange={() => change({ color_scheme: scheme })} />
-                  <span>
-                    <b>{t.schemes[scheme]}</b>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
-        <fieldset>
-          <legend>{t.corner}</legend>
-          <ul className="choices">
-            {(["bottom-right", "bottom-left"] as const).map((corner) => (
-              <li key={corner} className={value.launcher_position === corner ? "chosen" : undefined}>
-                <label>
-                  <input type="radio" name="corner" checked={value.launcher_position === corner} onChange={() => change({ launcher_position: corner })} />
-                  <span>
-                    <b>{t.corners[corner]}</b>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
-      </div>
-      {signedIn && (
         <label className="check">
-          <input type="checkbox" checked={Boolean(value.history_enabled)} onChange={(event) => change({ history_enabled: event.target.checked })} />
-          <span>{t.history}</span>
+          <input
+            type="checkbox"
+            checked={Boolean(value.attachments_enabled)}
+            onChange={(event) => change({ attachments_enabled: event.target.checked })}
+          />
+          <span>{t.attachments}</span>
         </label>
-      )}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={Boolean(value.attachments_enabled)}
-          onChange={(event) => change({ attachments_enabled: event.target.checked })}
-        />
-        <span>{t.attachments}</span>
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={Boolean(value.voice_enabled)} onChange={(event) => change({ voice_enabled: event.target.checked })} />
-        <span>{t.voice}</span>
-      </label>
-      {value.voice_enabled && <VoiceSettings value={value} change={change} />}
+        <label className="check">
+          <input type="checkbox" checked={Boolean(value.voice_enabled)} onChange={(event) => change({ voice_enabled: event.target.checked })} />
+          <span>{t.voice}</span>
+        </label>
+        {value.voice_enabled && <VoiceSettings value={value} change={change} />}
+      </section>
     </fieldset>
   );
 }
@@ -374,7 +384,8 @@ function VoiceSettings({ value, change }: { value: Look; change: (changes: Look)
   );
 }
 
-/** The chat itself, drawn with the draft's settings. Nothing in it is published, fetched or sent. */
+/** The chat itself, drawn with the draft's settings, over the round button that opens it on the customer's pages,
+ *  in its colour and corner (web/loader draws the real one). Nothing in it is published, fetched or sent. */
 export function Preview({ look, widgetId }: { look: Look; widgetId: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -395,11 +406,9 @@ export function Preview({ look, widgetId }: { look: Look; widgetId: string }) {
     frame.current?.contentWindow?.postMessage({ ucp: 1, type: "preview", config, scheme: shown }, location.origin);
   }, [ready, look, shown, widgetId]);
 
+  const colour = isColor(look.brand_color) ? look.brand_color : "#0047AB";
   return (
     <figure className="preview">
-      <div className="panel">
-        <iframe ref={frame} src="/preview" title={t.previewTitle} tabIndex={-1} />
-      </div>
       <figcaption>
         <span>{t.previewCaption}</span>
         {(look.color_scheme === "auto" || !look.color_scheme) && (
@@ -412,6 +421,14 @@ export function Preview({ look, widgetId }: { look: Look; widgetId: string }) {
           </span>
         )}
       </figcaption>
+      <div className={look.launcher_position === "bottom-left" ? "scene left" : "scene"}>
+        <div className="panel">
+          <iframe ref={frame} src="/preview" title={t.previewTitle} tabIndex={-1} />
+        </div>
+        <span className="launcher" role="img" aria-label={t.previewButton} style={{ background: colour, color: inkOn(colour) }}>
+          {look.avatar ? <img src={`/v1/images/${look.avatar}`} alt="" /> : <Glyph path={ICON.chat} />}
+        </span>
+      </div>
     </figure>
   );
 }

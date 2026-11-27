@@ -211,33 +211,35 @@ export function AgentEditor(props: {
   );
 }
 
-export function SitesEditor({ value, onChange, readOnly }: { value: string[]; onChange: (sites: string[]) => void; readOnly: boolean }) {
+/** The sites that may show the chat. Each one added or removed is saved at once (`onChange` answers whether it
+ *  was), so the page check and Go live always read the list as it stands; what was typed stays if it was refused. */
+export function SitesEditor(props: { value: string[]; onChange: (sites: string[]) => Promise<boolean>; readOnly: boolean; busy: boolean }) {
+  const { value, onChange, readOnly, busy } = props;
   const [site, setSite] = useState("");
   const [wrong, setWrong] = useState("");
 
-  function add() {
+  async function add() {
     const given = site.trim().replace(/\/+$/, "").toLowerCase();
     if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$)/.test(given)) return setWrong(t.siteRule);
-    if (!value.includes(given)) onChange([...value, given]);
-    setSite("");
     setWrong("");
+    if (value.includes(given) || (await onChange([...value, given]))) setSite("");
   }
 
   return (
     <div className="editor">
+      {!value.length && <p className="none">{t.noSites}</p>}
       <ul className="sites">
         {value.map((one) => (
           <li key={one}>
             <code>{one}</code>
             {!readOnly && (
-              <button type="button" className="quiet" aria-label={t.removeSite(one)} onClick={() => onChange(value.filter((other) => other !== one))}>
+              <button type="button" className="quiet" aria-label={t.removeSite(one)} disabled={busy} onClick={() => void onChange(value.filter((other) => other !== one))}>
                 {t.remove}
               </button>
             )}
           </li>
         ))}
       </ul>
-      {!value.length && <p className="note">{t.noSites}</p>}
       {!readOnly && (
         <Field label={t.addSite} hint={t.siteHint}>
           {(id) => (
@@ -255,11 +257,11 @@ export function SitesEditor({ value, onChange, readOnly }: { value: string[]; on
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    add();
+                    void add();
                   }
                 }}
               />
-              <button type="button" className="secondary" onClick={add}>
+              <button type="button" className="secondary" disabled={busy} onClick={() => void add()}>
                 {t.add}
               </button>
               {wrong && (

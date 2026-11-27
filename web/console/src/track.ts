@@ -1,11 +1,13 @@
-// The onboarding track (the console's direction contract): every widget is a journey of six stations to go-live,
-// each signed with the minutes it takes, and the track signs the time left. Only the next station is open.
+// The setup journey (the console's direction contract): every widget is one line of five stops to go-live, each
+// signed with the minutes it takes, and the line signs the time left. The sites are named at the stop where the
+// code goes on those sites, the last before Go live.
 
-export type StationId = "agent" | "sites" | "sign-in" | "look" | "install" | "live";
+export type StationId = "agent" | "sign-in" | "look" | "install" | "live";
 export type Station = { id: StationId; minutes: number; state: "done" | "now" | "next" };
 
 export type Standing = {
-  /** Steps a new widget has finished in the console; an existing widget has finished the first four. */
+  /** The stops whose settings are in place: a draft has the agent and who may chat, the look once saved, and
+   *  the sites once one is named. */
   set: StationId[];
   /** The live version, if published. */
   version: number | null;
@@ -15,15 +17,14 @@ export type Standing = {
   signedIn: boolean;
 };
 
-const ORDER: StationId[] = ["agent", "sites", "sign-in", "look", "install", "live"];
+export const ORDER: StationId[] = ["agent", "sign-in", "look", "install", "live"];
 
 export function minutes(id: StationId, signedIn: boolean): number {
-  return { agent: 5, sites: 2, "sign-in": signedIn ? 8 : 3, look: 4, install: signedIn ? 20 : 3, live: 2 }[id];
+  return { agent: 5, "sign-in": signedIn ? 8 : 3, look: 4, install: signedIn ? 22 : 5, live: 2 }[id];
 }
 
 export function stations({ set, version, unpublished, signedIn }: Standing): Station[] {
-  const done = (id: StationId) =>
-    set.includes(id) || (id === "install" && version !== null) || (id === "live" && version !== null && !unpublished);
+  const done = (id: StationId) => (id === "live" ? version !== null && !unpublished : set.includes(id));
   const first = ORDER.find((id) => !done(id));
   return ORDER.map((id) => ({
     id,
@@ -32,6 +33,17 @@ export function stations({ set, version, unpublished, signedIn }: Standing): Sta
   }));
 }
 
-/** Minutes of the stations not yet done: the time left to go-live. */
+/** Minutes of the stops not yet done: the time left to go-live. */
 export const timeLeft = (track: Station[]) =>
   track.filter((station) => station.state !== "done").reduce((sum, station) => sum + station.minutes, 0);
+
+/** The stops a widget's own settings show as in place. A live widget has them all. */
+export function inPlace(widget: { version: number | null; revision: number; sites: number }): StationId[] {
+  const live = widget.version !== null;
+  return [
+    "agent",
+    "sign-in",
+    ...(live || widget.revision > 1 ? (["look"] as const) : []), // a new draft's look is not done until saved
+    ...(live || widget.sites > 0 ? (["install"] as const) : []),
+  ];
+}

@@ -55,7 +55,7 @@ export function FeedbackView({ widgetId, onProblem }: { widgetId: string; onProb
 
   const total = page ? page.counts.like + page.counts.dislike : 0;
   return (
-    <section className="card stop" aria-label={t.feedback}>
+    <section className="said" aria-label={t.feedback}>
       <header>
         <h2 id="stop-title" tabIndex={-1}>
           {t.feedback}
@@ -63,7 +63,7 @@ export function FeedbackView({ widgetId, onProblem }: { widgetId: string; onProb
         <p>{t.feedbackIntro}</p>
       </header>
       {page && total > 0 && <p className="tally">{t.tally(page.counts.like, page.counts.dislike)}</p>}
-      <div className="theme filter" role="group" aria-label={t.feedbackFilter}>
+      <div className="segment" role="group" aria-label={t.feedbackFilter}>
         {FILTERS.map((one) => (
           <button key={one} type="button" className="quiet" aria-pressed={filter === one} onClick={() => setFilter(one)}>
             {t.feedbackShown[one]}
