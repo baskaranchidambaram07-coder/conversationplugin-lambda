@@ -145,11 +145,26 @@ platform did, so the entry reads them once per instance and sets the same `UCP_*
 - **An answer the visitor walks away from** still finishes and is stored: a function keeps running after its caller
   has gone.
 
+## 5a. What the first build on AWS showed (27 November 2026)
+
+Proved on dev, `ucp-dev-fn` in `us-east-1`:
+
+- **The whole path works.** CloudFront signs each request to a function; answers stream from PF staging; the database is reached over the internet access gateway with IAM tokens; the smoke suite passes all 18 steps.
+- **The real scan works.** GuardDuty refused the test virus hidden in a Word document and passed a clean file, and the bucket's policy let the server read only the clean one.
+- **A browser can send a file to the bucket and speak to Transcribe.** A PDF attached in Chromium went to S3, was checked, and the agent read it; a spoken question was heard word for word through the signed link.
+- **Nothing of PF reaches the browser** in a real conversation (the leak search, `e2e/staging/leak.spec.ts`).
+
+What it took, beyond what was written before the build:
+
+- A database made with express configuration takes no name for a first database, so the app uses the engine's own, `postgres`.
+- The driver's `verify-full` looks for a certificate file of its own; the database's certificate is checked against the machine's trusted authorities instead (`ucp/database.py`).
+- Lambda adds its trace ID to every reply, a 24-character ID of the shape the leak search looks for. CloudFront now removes it.
+
+Still to be measured: how long the scan takes on a busy day, whether the database pauses as expected under real use (section 5), and voice on phones and real microphones.
+
 ## 6. What the product owner must do
 
-1. **Publish two IAM policies** for the new environment (`ucp-dev-fn-boundary`, `ucp-dev-fn-deployer`) and attach the
-   deployer to the deploying user. The files come from `python infra/aws/stack.py policies`. Nothing can be built on
-   AWS before this.
+1. ~~Publish two IAM policies and attach the deployer to the deploying user.~~ Done on 27 November 2026.
 2. **Look at the redesigned console** and say what to change.
 
 ## 7. Progress
@@ -164,8 +179,8 @@ platform did, so the entry reads them once per instance and sets the same `UCP_*
 - [x] Backend: Lambda entry (secrets, headers, connections), `ops` function
 - [x] Chat: upload in three steps, voice straight to Transcribe, body hash
 - [ ] Console: redesign
-- [x] Infrastructure: Terraform, IAM policies, packaging, scripts (validated; not yet built on AWS)
-- [ ] Pipeline: CI written, not yet run; its own release to dev is a later step
+- [x] Infrastructure: Terraform, IAM policies, packaging, scripts
+- [x] Pipeline: eight jobs on every change, all passing; its own release to dev is a later step (`infra/aws/README.md`)
 - [x] Guides: setup, tech stack, costs, threat model, voice
-- [ ] Pushed to GitHub (done); pipeline green (browser journeys still to pass)
-- [ ] Built on AWS dev, smoke suite passing (needs section 6, step 1)
+- [x] Pushed to GitHub, pipeline green
+- [x] Built on AWS dev on 27 November 2026; smoke suite passing all 18 steps; attachments and voice checked in a browser
