@@ -90,3 +90,17 @@ async def test_a_local_development_page_may_be_checked():
     )
 
     assert all(c["ok"] for c in install.checks(*found, "w_1", GATEWAY))
+
+
+def test_a_page_shows_nothing_until_the_widget_is_live_for_its_site():
+    page = "https://www.example.ac.uk/residents"
+
+    assert install.live_check(page, None) == {
+        "check": "live",
+        "ok": False,
+        "detail": "this widget is not live yet; publish it on Go live",
+    }
+    waiting = install.live_check(page, ["https://www.example.org"])  # the site was added since the last publish
+    assert not waiting["ok"] and waiting["detail"] == "this site is only in the draft; publish the changes on Go live"
+    assert install.live_check(page, SITES) == {"check": "live", "ok": True, "detail": None}
+    assert install.live_check(None, SITES)["ok"]  # a page that could not be fetched: the widget itself is live

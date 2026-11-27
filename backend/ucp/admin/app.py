@@ -322,12 +322,13 @@ async def _faults(_: Request, error: _Faults) -> JSONResponse:
     return JSONResponse({**body, "faults": error.faults}, status_code=CODES["invalid_request"][0])
 
 
-def _checked(widget_id: str, tenant_id: str, document: dict) -> dict:
-    """The document as it will be stored, or a 400 naming every fault at once. Its tenant is the widget's own."""
+def _checked(widget_id: str, tenant_id: str, document: dict, *, draft: bool = False) -> dict:
+    """The document as it will be stored, or a 400 naming every fault at once. Its tenant is the widget's own. A
+    draft may have no site yet; what is published or rolled back to must have one."""
     if document.get("tenant_id", tenant_id) != tenant_id:
         raise _Faults([f"{widget_id}: tenant_id: a widget stays in its own tenant, {tenant_id}"])
     document = {**document, "tenant_id": tenant_id}
-    if found := problems({widget_id: document}):
+    if found := problems({widget_id: document}, draft=draft):
         raise _Faults(found)
     return document
 
@@ -385,7 +386,7 @@ async def create_widget(tenant_id: Id, body: NewWidget, admin: Signed, kept: Kep
     if not await kept.tenants(tenant_id):
         raise Problem("not_found")
     widget_id = new_id("w")
-    document = _checked(widget_id, tenant_id, body.document)
+    document = _checked(widget_id, tenant_id, body.document, draft=True)
     await _references(request, admin, kept, widget_id, document, None)
     await kept.create_widget(widget_id, tenant_id, document, admin.subject)
     return {"widget_id": widget_id, "revision": 1}
@@ -405,7 +406,7 @@ async def save_draft(
     widget_id: Id, body: Draft, admin: Signed, kept: Kept, published: Published, request: Request
 ) -> dict:
     tenant_id = await _widget(kept, admin, widget_id, write=True)
-    document = _checked(widget_id, tenant_id, body.document)
+    document = _checked(widget_id, tenant_id, body.document, draft=True)
     before = await kept.draft(widget_id) or await published.widget(widget_id)
     await _references(request, admin, kept, widget_id, document, before.document if before else None)
     return {"revision": await kept.save_draft(widget_id, tenant_id, document, body.revision, admin.subject)}
@@ -425,16 +426,21 @@ async def install_check(
     gateway = request.app.state.gateway
     if not gateway:
         raise Problem("assistant_unavailable")  # this deployment does not know the chat's address
-    current = await kept.draft(widget_id) or await published.widget(widget_id)
+    live = await published.widget(widget_id)
+    current = await kept.draft(widget_id) or live
+    # Whatever the page holds, visitors get the chat only from a published widget, on its live version's sites.
+    live_sites = live.document["allowed_domains"] if live else None
     try:
         page, headers, html = await install.fetch(
             request.app.state.client, body.page, current.document["allowed_domains"]
         )
     except install.Refused as refused:
-        return {"checks": [{"check": "page", "ok": False, "detail": str(refused)}]}
+        failed = {"check": "page", "ok": False, "detail": str(refused)}
+        return {"checks": [failed, install.live_check(None, live_sites)]}
     except httpx2.HTTPError:
-        return {"checks": [{"check": "page", "ok": False, "detail": "the page did not answer"}]}
-    return {"checks": install.checks(page, headers, html, widget_id, gateway)}
+        failed = {"check": "page", "ok": False, "detail": "the page did not answer"}
+        return {"checks": [failed, install.live_check(None, live_sites)]}
+    return {"checks": [*install.checks(page, headers, html, widget_id, gateway), install.live_check(page, live_sites)]}
 
 
 # Secrets: a tenant's PF connection profiles and its sites' shared secrets (M8-T4, T5). Written, never read back.
