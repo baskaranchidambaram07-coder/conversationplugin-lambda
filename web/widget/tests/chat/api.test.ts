@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { Failure, gateway, sha256 } from "../../src/chat/api";
 
@@ -148,4 +148,172 @@ test("a call with a body names the body's SHA-256, which the signing on AWS need
     [undefined, undefined],
   ]);
   expect(await sha256(new Blob(["abc"]))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
+
+// Attaching a file (docs/lambda-plan.md, 3.1): asked for, sent straight to storage, then kept once it is scanned.
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const FILE = new File(["%PDF-1.7"], "lease.pdf", { type: "application/pdf" });
+const PLACE = { id: "f_1", url: "https://files.example/incoming/c_1/f_1?X-Amz-Signature=abc", expires_in: 300 };
+const BLOCK = { type: "file", id: "f_1", name: "lease.pdf", size: 8, content_type: "application/pdf" };
+const placed = () => Response.json(PLACE, { status: 201 });
+const kept = () => Response.json(BLOCK, { status: 201 });
+const refused = (code: string, status: number, retry_after: number | null = null) =>
+  Response.json({ code, message: "gateway words", retryable: retry_after !== null, retry_after, reference: "r_1" }, { status });
+const scanning = () => refused("assistant_unavailable", 503, 3);
+
+/** Storage, as far as an upload uses it: each PUT is recorded and answered with the next status (0: unreachable). */
+function storage(...statuses: number[]) {
+  const puts: { method: string; url: string; body: unknown; headers: string[]; cookies: boolean }[] = [];
+  class Request {
+    upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    status = 0;
+    withCredentials = false;
+    private put = { method: "", url: "", headers: [] as string[] };
+    open(method: string, url: string) {
+      Object.assign(this.put, { method, url });
+    }
+    setRequestHeader(name: string) {
+      this.put.headers.push(name);
+    }
+    send(body: File) {
+      puts.push({ ...this.put, body, cookies: this.withCredentials });
+      this.upload.onprogress?.({ lengthComputable: true, loaded: body.size / 2, total: body.size });
+      this.status = statuses.shift() ?? 200;
+      queueMicrotask(() => (this.status ? this.onload?.() : this.onerror?.()));
+    }
+    abort() {
+      this.onabort?.();
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", Request);
+  return puts;
+}
+
+/** Time as an upload sees it: a wait ends at once and is recorded, and the clock moves by the waits and by `pass`. */
+function clock() {
+  const waits: number[] = [];
+  let now = 0;
+  const wait = (done: () => void, ms = 0) => {
+    waits.push(ms);
+    now += ms;
+    queueMicrotask(done);
+    return 0;
+  };
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(wait as unknown as typeof setTimeout);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  return { waits, pass: (ms: number) => void (now += ms) };
+}
+
+const bodies = (mock: ReturnType<typeof scripted>["mock"]) =>
+  mock.mock.calls.slice(1).map(([path, init]) => [path, JSON.parse(init?.body as string)]);
+
+test("a file is asked for, sent straight to storage with no session or cookie, then kept", async () => {
+  const puts = storage();
+  const { fetcher, calls, mock } = scripted(placed, kept);
+  const progress: number[] = [];
+
+  const block = await gateway("w_1", async () => null, fetcher).upload("c_1", FILE, (done) => progress.push(done));
+
+  expect(block).toEqual(BLOCK);
+  expect(bodies(mock)).toEqual([
+    ["/v1/conversations/c_1/uploads", { name: "lease.pdf", size: 8 }],
+    ["/v1/conversations/c_1/files", { upload: "f_1", name: "lease.pdf" }],
+  ]);
+  expect(calls().slice(1).map(([, token]) => token)).toEqual(["Bearer s_1", "Bearer s_1"]);
+  expect(puts).toEqual([{ method: "PUT", url: PLACE.url, body: FILE, headers: [], cookies: false }]);
+  expect(progress).toEqual([0.5, 1]); // the bytes on their way, then all sent: the file is being checked
+});
+
+test("while the virus check has no verdict, only the last step is asked again, after the wait the gateway names", async () => {
+  const puts = storage();
+  const { waits } = clock();
+  const { fetcher, mock } = scripted(placed, scanning, scanning, kept);
+
+  await expect(gateway("w_1", async () => null, fetcher).upload("c_1", FILE, () => {})).resolves.toEqual(BLOCK);
+
+  expect(bodies(mock).map(([path]) => path)).toEqual([
+    "/v1/conversations/c_1/uploads",
+    "/v1/conversations/c_1/files",
+    "/v1/conversations/c_1/files",
+    "/v1/conversations/c_1/files",
+  ]);
+  expect(puts).toHaveLength(1);
+  expect(waits).toEqual([3000, 3000]);
+});
+
+test("a check with no verdict in two minutes is given up as unavailable", async () => {
+  storage();
+  const { waits, pass } = clock();
+  const slow = () => {
+    pass(20_000); // the gateway itself waits for the verdict before it answers
+    return scanning();
+  };
+  const { fetcher, mock } = scripted(placed, slow, slow, slow, slow, slow, slow, kept);
+
+  await expect(gateway("w_1", async () => null, fetcher).upload("c_1", FILE, () => {})).rejects.toMatchObject({
+    status: 503,
+    error: { code: "assistant_unavailable" },
+  });
+  expect(waits).toEqual([3000, 3000, 3000, 3000, 3000]); // answers at 20, 43, 66, 89, 112 and 135 seconds
+  expect(mock).toHaveBeenCalledTimes(8); // the session, the request, and six tries
+});
+
+test("a refusal at any step is final, and nothing after it is tried", async () => {
+  const attempt = async (statuses: number[], ...replies: (() => Response)[]) => {
+    const puts = storage(...statuses);
+    const { waits } = clock();
+    const { fetcher, mock } = scripted(...replies);
+    const failure = await gateway("w_1", async () => null, fetcher).upload("c_1", FILE, () => {}).catch((error: unknown) => error);
+    return [(failure as Failure).status, (failure as Failure).error?.code, mock.mock.calls.length - 1, puts.length, waits.length];
+  };
+
+  expect(await attempt([], () => refused("invalid_request", 400))).toEqual([400, "invalid_request", 1, 0, 0]);
+  expect(await attempt([], () => refused("rate_limited", 429, 30))).toEqual([429, "rate_limited", 1, 0, 0]);
+  expect(await attempt([403], placed)).toEqual([403, undefined, 1, 1, 0]); // storage refused the bytes
+  expect(await attempt([0], placed)).toEqual([0, undefined, 1, 1, 0]); // storage could not be reached
+  expect(await attempt([], placed, () => refused("unsafe_file", 422))).toEqual([422, "unsafe_file", 2, 1, 0]);
+  expect(await attempt([], placed, () => refused("invalid_request", 400))).toEqual([400, "invalid_request", 2, 1, 0]);
+  expect(await attempt([], placed, () => refused("assistant_unavailable", 503))).toEqual([503, "assistant_unavailable", 2, 1, 0]);
+});
+
+test("removing the file stops the check: nothing more is asked", async () => {
+  storage();
+  clock();
+  const stop = new AbortController();
+  const removed = () => {
+    stop.abort(); // while the chat waits to ask again
+    return scanning();
+  };
+  const { fetcher, mock } = scripted(placed, removed, kept);
+
+  await expect(gateway("w_1", async () => null, fetcher).upload("c_1", FILE, () => {}, stop.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(mock).toHaveBeenCalledTimes(3); // the session, the request, one try
+});
+
+test("a signed-in visitor's session that ends while a file is attached is renewed, for the first step and the last", async () => {
+  const puts = storage();
+  const { fetcher, calls } = scripted(expired, placed, expired, kept);
+
+  await expect(gateway("w_1", async () => "host-token", fetcher).upload("c_1", FILE, () => {})).resolves.toEqual(BLOCK);
+
+  expect(calls()).toEqual([
+    ["/v1/sessions", null],
+    ["/v1/conversations/c_1/uploads", "Bearer s_1"],
+    ["/v1/sessions", null],
+    ["/v1/conversations/c_1/uploads", "Bearer s_2"],
+    ["/v1/conversations/c_1/files", "Bearer s_2"],
+    ["/v1/sessions", null],
+    ["/v1/conversations/c_1/files", "Bearer s_3"],
+  ]);
+  expect(puts).toHaveLength(1);
 });

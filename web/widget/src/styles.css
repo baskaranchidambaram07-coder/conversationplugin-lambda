@@ -1924,6 +1924,21 @@ textarea::placeholder {
   transition: inline-size 0.15s linear;
 }
 
+/* Sent, and waiting for the virus check: there is no amount to show, so a part of the line travels the track. */
+.file-progress.checking > span {
+  inline-size: 40%;
+  animation: checking 1.2s ease-in-out infinite;
+}
+
+@keyframes checking {
+  from {
+    margin-inline-start: -40%;
+  }
+  to {
+    margin-inline-start: 100%;
+  }
+}
+
 .attach-note {
   margin: 0 var(--gutter) 4px;
   font-size: 13px;
@@ -2250,8 +2265,15 @@ textarea::placeholder {
   .chart path.line,
   .chart .wash,
   .chart .slice,
-  .levels.moving i {
+  .levels.moving i,
+  .file-progress.checking > span {
     animation: none;
+  }
+
+  /* A whole line at part strength: sent, not yet passed. */
+  .file-progress.checking > span {
+    inline-size: 100%;
+    opacity: 0.6;
   }
 
   .levels.moving i {

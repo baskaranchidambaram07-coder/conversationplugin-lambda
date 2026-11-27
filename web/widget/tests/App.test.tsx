@@ -270,3 +270,54 @@ test("the console's preview draws the settings it is sent, only from the console
   vi.unstubAllGlobals();
   delete document.documentElement.dataset.scheme;
 });
+
+test("a file waiting for the virus check says so and holds Send; removing it, or leaving the chat, stops the check", async () => {
+  // Storage takes every file at once; the gateway's verdict on it never comes.
+  class Storage {
+    upload = {};
+    status = 200;
+    onload?: () => void;
+    open() {}
+    abort() {}
+    send() {
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", Storage);
+  const checks: AbortSignal[] = [];
+  const fetcher = async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/config")) return Response.json({ ...CONFIG, attachments_enabled: true });
+    if (path === "/v1/sessions") return Response.json({ token: "s_1", expires_in: 3600 });
+    if (path === "/v1/conversations") return Response.json(conversation);
+    if (path.endsWith("/uploads")) return Response.json({ id: "f_1", url: "https://files.example/f_1", expires_in: 300 }, { status: 201 });
+    const signal = init!.signal!;
+    checks.push(signal);
+    return new Promise<Response>((_, stopped) => signal.addEventListener("abort", () => stopped(new DOMException("Aborted", "AbortError"))));
+  };
+  vi.stubGlobal("fetch", vi.fn(fetcher));
+  const { container } = render(<App widgetId="w_1" />);
+  await screen.findByRole("heading", { name: "Ask the College" });
+  const choose = (name: string) =>
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(["%PDF-1.7"], name)] } });
+
+  choose("lease.pdf");
+  const line = await screen.findByRole("progressbar", { name: t.checking("lease.pdf") });
+  expect(line.hasAttribute("aria-valuenow")).toBe(false); // a check has no amount to show
+  expect(screen.getByText(t.fileChecking)).toBeTruthy();
+  type("What does this say?");
+  expect(screen.getByRole("button", { name: t.send })).toHaveProperty("disabled", true);
+  await waitFor(() => expect(checks).toHaveLength(1)); // the gateway has been asked to keep it
+
+  fireEvent.click(screen.getByRole("button", { name: t.removeFile("lease.pdf") }));
+  expect(checks.map((signal) => signal.aborted)).toEqual([true]);
+  await new Promise((done) => setTimeout(done, 0));
+  expect(screen.queryByRole("alert")).toBeNull(); // stopped by the visitor: nothing to explain
+  expect(screen.getByRole("button", { name: t.send })).toHaveProperty("disabled", false);
+
+  choose("rules.pdf");
+  await screen.findByRole("progressbar", { name: t.checking("rules.pdf") });
+  await waitFor(() => expect(checks).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: t.startChat }));
+  expect(checks.map((signal) => signal.aborted)).toEqual([true, true]);
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});

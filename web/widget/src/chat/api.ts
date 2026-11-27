@@ -6,6 +6,7 @@ import type {
   Conversation,
   ConversationPage,
   Feedback,
+  FileRequest,
   ListenLink,
   ListenRequest,
   Message,
@@ -17,6 +18,8 @@ import type {
   SendMessage,
   Session,
   SessionRequest,
+  Upload,
+  UploadRequest,
   VoiceConsent,
   VoiceLanguage,
 } from "@ucp/protocol/v1";
@@ -32,6 +35,7 @@ export class Failure extends Error {
 }
 
 const JSON_TYPE = { "content-type": "application/json" };
+const CHECK_MS = 120_000; // how long a sent file may wait for the virus check's verdict
 const before = (cursor?: string | null) => (cursor ? `?before=${encodeURIComponent(cursor)}` : "");
 
 /** A body's SHA-256 in hex. On AWS the request is signed on its way to the gateway, and the signature needs it
@@ -60,7 +64,7 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
     try {
       response = await fetcher(path, { ...init, headers, credentials: "omit" });
     } catch (error) {
-      if ((error as Error).name === "AbortError") throw error; // the visitor pressed stop
+      if ((error as Error).name === "AbortError") throw error; // the visitor pressed stop, or removed a file
       throw new Failure(0, null);
     }
     if (response.ok) return response;
@@ -95,32 +99,41 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
     }
   }
 
-  /** Uploads a file to a chat, reporting its progress from 0 to 1: fetch cannot report an upload's progress. */
-  async function upload(conversationId: string, file: File, onProgress: (done: number) => void, replay = true): Promise<FileBlock> {
-    const token = await (session ?? start());
-    const reply = await new Promise<{ status: number; text: string }>((resolve) => {
+  /**
+   * Attaches a file to a chat, in three steps (docs/lambda-plan.md, 3.1): ask where its bytes go, send them straight
+   * to storage, then have the gateway keep the file once the virus check has passed it. `onProgress` goes from 0 to 1
+   * as the bytes are sent; at 1 the file is being checked. `signal` stops it: the visitor removed the file, or left.
+   */
+  async function upload(conversationId: string, file: File, onProgress: (done: number) => void, signal?: AbortSignal): Promise<FileBlock> {
+    const chat = `/v1/conversations/${conversationId}`;
+    const post = (body: UploadRequest | FileRequest) => ({ method: "POST", headers: JSON_TYPE, body: JSON.stringify(body), signal });
+    const place: Upload = await (await authorised(`${chat}/uploads`, post({ name: file.name, size: file.size }))).json();
+    // Another origin, so neither the session nor a cookie goes with it. fetch cannot report an upload's progress.
+    const status = await new Promise<number>((resolve) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/v1/conversations/${conversationId}/files?name=${encodeURIComponent(file.name)}`);
-      request.setRequestHeader("authorization", `Bearer ${token}`);
-      request.setRequestHeader("content-type", file.type || "application/octet-stream");
+      request.open("PUT", place.url);
       request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
-      request.onload = () => resolve({ status: request.status, text: request.responseText });
-      request.onerror = () => resolve({ status: 0, text: "" });
+      request.onload = () => resolve(request.status);
+      request.onerror = request.onabort = () => resolve(0);
+      signal?.addEventListener("abort", () => request.abort());
       request.send(file);
     });
-    let body: unknown = null;
-    try {
-      body = JSON.parse(reply.text);
-    } catch {
-      // not JSON: reported by status alone
+    signal?.throwIfAborted();
+    if (status !== 200) throw new Failure(status, null);
+    onProgress(1);
+    const until = Date.now() + CHECK_MS;
+    for (;;) {
+      try {
+        return await (await authorised(`${chat}/files`, post({ upload: place.id, name: file.name }))).json();
+      } catch (failure) {
+        // No verdict yet: the gateway says when to ask again, and asking again is safe.
+        const error = failure instanceof Failure ? failure.error : null;
+        const wait = error?.code === "assistant_unavailable" && error.retryable ? error.retry_after : null;
+        if (wait == null || Date.now() + wait * 1000 > until) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+        signal?.throwIfAborted();
+      }
     }
-    if (reply.status === 201) return body as FileBlock;
-    const error = body && typeof (body as ApiError).code === "string" ? (body as ApiError) : null;
-    if (error?.code === "session_expired" && signedIn && replay) {
-      start();
-      return upload(conversationId, file, onProgress, false);
-    }
-    throw new Failure(reply.status, error);
   }
 
   return {

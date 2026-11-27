@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 import { strings as t } from "./strings";
 
 export type FileBlock = Extract<Block, { type: "file" }>;
-/** A file in the composer: uploading (progress 0 to 1), uploaded (block), or refused (problem). */
+/** A file in the composer: uploading (progress 0 to 1), being checked (progress 1), kept (block), or refused (problem). */
 export type Pending = {
   key: string;
   name: string;
@@ -65,16 +65,23 @@ export function save(blob: Blob, name: string) {
 export function PendingChip({ file, onRemove }: { file: Pending; onRemove: () => void }) {
   useEffect(() => () => void (file.picture && URL.revokeObjectURL(file.picture)), [file.picture]);
   const uploading = !file.block && !file.problem;
+  const checking = uploading && file.progress === 1; // every byte is sent: the virus check has yet to pass it
   return (
     <li className={file.problem ? "file refused" : "file"}>
       {file.picture ? <img src={file.picture} alt="" /> : <Icon path={PAGE} />}
       <span className="file-name" dir="auto">
         {file.name}
       </span>
-      <span className="file-size">{file.problem ? t.fileFailed : sizeOf(file.size)}</span>
+      <span className="file-size">{file.problem ? t.fileFailed : checking ? t.fileChecking : sizeOf(file.size)}</span>
       {uploading && (
-        <span className="file-progress" role="progressbar" aria-label={t.uploading(file.name)} aria-valuenow={Math.round(file.progress * 100)}>
-          <span style={{ inlineSize: `${Math.round(file.progress * 100)}%` }} />
+        // A check has no amount to show, so it has no value: a part of the line travels the track until it answers.
+        <span
+          className={checking ? "file-progress checking" : "file-progress"}
+          role="progressbar"
+          aria-label={checking ? t.checking(file.name) : t.uploading(file.name)}
+          aria-valuenow={checking ? undefined : Math.round(file.progress * 100)}
+        >
+          <span style={checking ? undefined : { inlineSize: `${Math.round(file.progress * 100)}%` }} />
         </span>
       )}
       <button type="button" className="file-remove" aria-label={t.removeFile(file.name)} onClick={onRemove}>

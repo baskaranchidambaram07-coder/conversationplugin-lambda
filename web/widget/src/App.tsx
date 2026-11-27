@@ -165,6 +165,7 @@ export function App({ widgetId, win = window, preview = false }: { widgetId: str
   const [found, setFound] = useState<string | null>(null); // a pinned answer just opened: shown and focused once
   const [attached, setAttached] = useState<Pending[]>([]); // files in the composer, for the next question
   const [attachNote, setAttachNote] = useState<string | null>(null); // why the last file could not be attached
+  const uploads = useRef(new Map<string, AbortController>()); // by a file's key: stops it being sent or checked
   const [dropping, setDropping] = useState(false); // files are being dragged over the chat
   const picker = useRef<HTMLInputElement>(null);
   const [voicing, setVoicing] = useState<"dictation" | "conversation" | null>(null);
@@ -406,6 +407,8 @@ export function App({ widgetId, win = window, preview = false }: { widgetId: str
     setView(CHAT);
     setFound(null);
     setAttached([]); // they were uploaded to the chat being left
+    uploads.current.forEach((upload) => upload.abort());
+    uploads.current.clear();
     setAttachNote(null);
     setFocusTo("input");
     return session;
@@ -617,12 +620,15 @@ export function App({ widgetId, win = window, preview = false }: { widgetId: str
       const picture = isPicture(file.name) ? URL.createObjectURL(file) : null;
       const shown: Pending = { key, name: file.name, size: file.size, picture, progress: 0, block: null, problem: null };
       setAttached((all) => [...all, shown]);
+      const stop = new AbortController();
+      uploads.current.set(key, stop);
       void (async () => {
         try {
           const conversation = await chatOf(session);
-          const block = await session.api.upload(conversation, file, (progress) => changeFile(key, { progress }));
+          const block = await session.api.upload(conversation, file, (progress) => changeFile(key, { progress }), stop.signal);
           changeFile(key, { block, progress: 1 });
         } catch (error) {
+          if (stop.signal.aborted) return; // the visitor removed it, or left the chat
           const code = error instanceof Failure ? error.error?.code : undefined;
           const note =
             code === "unsafe_file"
@@ -638,6 +644,7 @@ export function App({ widgetId, win = window, preview = false }: { widgetId: str
   }
 
   function removeFile(key: string) {
+    uploads.current.get(key)?.abort();
     setAttached((all) => all.filter((file) => file.key !== key));
     setAttachNote(null);
     setFocusTo("input");
