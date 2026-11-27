@@ -32,7 +32,7 @@ aws iam create-policy --policy-name ucp-dev-fn-deployer --policy-document file:/
 aws iam attach-user-policy --user-name service-commandline-user --policy-arn arn:aws:iam::<account-id>:policy/ucp-dev-fn-deployer
 ```
 
-Then, as `service-commandline-user`, run `bash verify-access.sh`. It creates nothing. It asks IAM to evaluate fifteen actions that must be allowed and nine that must be refused.
+Then, as `service-commandline-user`, run `bash verify-access.sh`. It creates nothing. It asks IAM to evaluate fifteen actions that must be allowed and eight that must be refused.
 
 ## Updating a policy after a change to its file
 
