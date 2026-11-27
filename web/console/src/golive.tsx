@@ -45,8 +45,8 @@ function Changes({ list, before, after }: { list: Change[]; before: string; afte
         {list.map((change) => (
           <tr key={change.path}>
             <th scope="row">{t.settingName[change.path] ?? change.path}</th>
-            <td>{shown(change.from)}</td>
-            <td>{shown(change.to)}</td>
+            <td data-label={before}>{shown(change.from)}</td>
+            <td data-label={after}>{shown(change.to)}</td>
           </tr>
         ))}
       </tbody>
@@ -130,9 +130,10 @@ export function GoLive(props: {
   return (
     <div className="editor golive">
       <section className="liveness">
+        {/* The lamp and its own words: live, live with changes waiting, or not live. */}
         <h3>
           <Lamp state={version === null ? "setup" : unpublished && !reading ? "waiting" : "live"} />
-          {version === null ? t.notLive : t.live(version)}
+          {version === null ? t.notLive : unpublished && !reading ? `${t.live(version)} · ${t.unpublished}` : t.live(version)}
         </h3>
         {reading ? (
           <div className="ring" role="status" aria-label={t.loading} />

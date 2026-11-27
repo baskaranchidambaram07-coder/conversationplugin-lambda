@@ -21,10 +21,11 @@ const LANGUAGES = { Node: node, Python: python, Java: java, ".NET": dotnet, Go: 
 
 type Check = { check: "page" | "script" | "policy" | "live"; ok: boolean; detail: string | null };
 
-function Snippet({ label, code }: { label: string; code: string }) {
+/** Code to copy. Markup and policy lines may `wrap`, so a whole tag is read without scrolling; programs never do. */
+function Snippet({ label, code, wrap }: { label: string; code: string; wrap?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
-    <figure className="snippet">
+    <figure className={wrap ? "snippet wrap" : "snippet"}>
       <figcaption>
         <span>{label}</span>
         <button
@@ -135,7 +136,7 @@ export function Install(props: {
           <section>
             <h3>{t.everyPage}</h3>
             <p className="hint">{method ? t.everyPageSignedIn : t.everyPageHint}</p>
-            <Snippet label={t.htmlLabel} code={tag} />
+            <Snippet label={t.htmlLabel} code={tag} wrap />
             {method && <Snippet label="assistant-setup.js" code={pageScript(widgetId, method, false)} />}
             {/* The code alone never makes the assistant appear: said where the code is copied. */}
             {state !== "live" && (
@@ -179,20 +180,20 @@ export function Install(props: {
             <details>
               <summary>{t.inPage}</summary>
               <p className="hint">{t.inPageHint}</p>
-              <Snippet label={t.htmlLabel} code={`<main id="assistant"></main>\n<script src="assistant-setup.js"></script>\n${loader}`} />
+              <Snippet label={t.htmlLabel} code={`<main id="assistant"></main>\n<script src="assistant-setup.js"></script>\n${loader}`} wrap />
               <Snippet label="assistant-setup.js" code={pageScript(widgetId, method, true)} />
             </details>
             <details>
               <summary>{t.policyTitle}</summary>
               <p className="hint">{t.policyHint}</p>
-              <Snippet label={t.policyLabel} code={`script-src ${gateway}\nframe-src ${gateway}\nconnect-src ${gateway}\nimg-src ${gateway}`} />
+              <Snippet label={t.policyLabel} code={`script-src ${gateway}\nframe-src ${gateway}\nconnect-src ${gateway}\nimg-src ${gateway}`} wrap />
             </details>
             {document.public.voice_enabled && (
               // Voice (M11-T5): the loader asks for the microphone on the chat's frame, which a host's own policy can forbid.
               <details>
                 <summary>{t.microphoneTitle}</summary>
                 <p className="hint">{t.microphoneHint}</p>
-                <Snippet label={t.microphoneLabel} code={`Permissions-Policy: microphone=(self "${gateway}")`} />
+                <Snippet label={t.microphoneLabel} code={`Permissions-Policy: microphone=(self "${gateway}")`} wrap />
               </details>
             )}
           </div>
@@ -225,7 +226,7 @@ export function Install(props: {
                     <Glyph path={found === "shows" ? ICON.check : ICON.cross} />
                     <span>{t.verdict[found]}</span>
                     {(found === "notLive" || found === "waiting") && (
-                      <button type="button" className="primary" onClick={onContinue}>
+                      <button type="button" className="secondary" onClick={onContinue}>
                         {found === "waiting" ? t.reviewAndPublish : t.station.live}
                         <Glyph path={ICON.on} />
                       </button>
@@ -237,7 +238,7 @@ export function Install(props: {
                         <Glyph path={one.ok ? ICON.check : ICON.cross} />
                         <span>
                           {t.checkName[one.check]} <b>{one.ok ? t.passed : t.failed}</b>
-                          {one.detail && (one.check !== "page" || !one.ok) ? ` — ${one.detail}` : ""}
+                          {one.detail && (one.check !== "page" || !one.ok) ? `: ${one.detail}` : ""}
                         </span>
                       </li>
                     ))}

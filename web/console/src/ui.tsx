@@ -44,9 +44,9 @@ export function Lamp({ state }: { state: State }) {
   return <i className={`lamp ${state}`} aria-hidden="true" />;
 }
 
-/** Whether visitors can see a widget, in the board's fixed cell: lamp and word, and a second cell while changes wait.
- *  The cell turns over when its state changes, as a board's flap does, and never when the page first shows it. */
-export function Standing({ state, live, notLive, waiting }: { state: State; live: string; notLive: string; waiting: string }) {
+/** Whether visitors can see a widget, in the board's fixed cell: one lamp and its words. The cell turns over when
+ *  its state changes, as a board's flap does, and never when the page first shows it. */
+export function Standing({ state, words }: { state: State; words: Record<State, string> }) {
   const before = useRef(state);
   const [turned, setTurned] = useState(false);
   useEffect(() => {
@@ -55,17 +55,9 @@ export function Standing({ state, live, notLive, waiting }: { state: State; live
     setTurned(true);
   }, [state]);
   return (
-    <span className={turned ? "standing turned" : "standing"} onAnimationEnd={() => setTurned(false)}>
-      <span className="cell">
-        <Lamp state={state === "setup" ? "setup" : "live"} />
-        {state === "setup" ? notLive : live}
-      </span>
-      {state === "waiting" && (
-        <span className="cell">
-          <Lamp state="waiting" />
-          {waiting}
-        </span>
-      )}
+    <span className={turned ? "cell turned" : "cell"} onAnimationEnd={() => setTurned(false)}>
+      <Lamp state={state} />
+      {words[state]}
     </span>
   );
 }

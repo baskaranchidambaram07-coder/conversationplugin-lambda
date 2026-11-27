@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { call } from "./api";
 import { strings as t } from "./strings";
-import { ORDER } from "./track";
+import { minutes, ORDER } from "./track";
 import { Band, Glyph, ICON, onRoute, Standing, type State } from "./ui";
 
 export type Tenant = { tenant_id: string; name: string };
@@ -96,7 +96,7 @@ export function Home(props: {
                   return (
                     <li key={row.widget_id}>
                       <a href={`/widgets/${row.widget_id}`} onClick={onRoute(`/widgets/${row.widget_id}`)}>
-                        <Standing state={state} live={t.states.live} notLive={t.notLiveWord} waiting={t.states.waiting} />
+                        <Standing state={state} words={t.standing} />
                         <b>{row.title}</b>
                         <small>
                           {row.version === null ? t.draftOnly : t.version(row.version)}
@@ -118,11 +118,7 @@ export function Home(props: {
                   {t.noWidgets} {canEdit ? t.firstWidget : t.noWidgetsViewer}
                 </p>
                 {newWidget}
-                <ol className="calling" aria-label={t.track}>
-                  {ORDER.map((id) => (
-                    <li key={id}>{t.station[id]}</li>
-                  ))}
-                </ol>
+                <Calling label={t.track} />
               </div>
             )}
           </section>
@@ -170,6 +166,21 @@ export function Home(props: {
         {children}
       </div>
     </>
+  );
+}
+
+/** The five stops every widget follows, with their minutes, drawn small where the line is only shown: an empty
+ *  organisation and the sign-in page. Nothing on it is lit, because nothing is live. */
+export function Calling({ label }: { label: string }) {
+  return (
+    <ol className="calling" aria-label={label}>
+      {ORDER.map((id) => (
+        <li key={id}>
+          {t.station[id]}
+          <small>{t.minutes(minutes(id, false))}</small>
+        </li>
+      ))}
+    </ol>
   );
 }
 

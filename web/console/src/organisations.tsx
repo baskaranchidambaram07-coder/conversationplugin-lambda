@@ -118,7 +118,7 @@ export function Deletion(props: {
             )}
           </Field>
           <div className="actions">
-            <button type="submit" className="primary" disabled={typed.trim() !== name || busy}>
+            <button type="submit" className="primary danger" disabled={typed.trim() !== name || busy}>
               {busy ? t.deleting : t.confirmDelete(name)}
             </button>
             <button

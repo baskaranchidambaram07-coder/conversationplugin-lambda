@@ -14,9 +14,9 @@ import { Deletion, NewOrganisation } from "./organisations";
 import { begin, finish, type Provider, signOut, token } from "./signIn";
 import { strings as t } from "./strings";
 import { applyTheme, storedTheme, type Theme } from "./theme";
-import { Home, type Row, stateOf } from "./home";
+import { Calling, Home, type Row, stateOf } from "./home";
 import { Band, Glyph, go, ICON, Lamp, onRoute, Standing, type State, useMedia } from "./ui";
-import { inPlace, ORDER, type Station, type StationId, stations, timeLeft } from "./track";
+import { inPlace, type Station, type StationId, stations, timeLeft } from "./track";
 
 type Me = { subject: string; role: "platform" | "tenant" | "viewer"; tenant_id: string | null; gateway: string | null };
 type Tenant = { tenant_id: string; name: string };
@@ -116,15 +116,18 @@ function ThemeSwitch() {
   );
 }
 
-/** Before anyone is signed in, the whole page is the board. */
-function Gate({ children }: { children: ReactNode }) {
+/** Before anyone is signed in, the whole page is the board; beside the way in, what waits inside. */
+function Gate({ children, beside }: { children: ReactNode; beside?: ReactNode }) {
   return (
     <main className="gate board">
       <div className="gate-in">
-        <p className="mark">
-          {t.product} <span>{t.console}</span>
-        </p>
-        {children}
+        <div className="gate-say">
+          <p className="mark">
+            {t.product} <span>{t.console}</span>
+          </p>
+          {children}
+        </div>
+        {beside}
       </div>
     </main>
   );
@@ -205,7 +208,14 @@ export function App() {
   }
   if (me === "signed-out" || me === "not-administrator") {
     return (
-      <Gate>
+      <Gate
+        beside={
+          <div className="gate-line">
+            <p>{t.signInSteps}</p>
+            <Calling label={t.track} />
+          </div>
+        }
+      >
         <h1>{t.signInTitle}</h1>
         <p className="lead">{t.signInBody}</p>
         {signInFailed && <p className="problem">{t.signInFailed}</p>}
@@ -220,15 +230,6 @@ export function App() {
         >
           {t.signIn}
         </button>
-        {/* What waits inside: the line every widget follows, drawn as it is on a widget's own page. */}
-        <ol className="calling" aria-label={t.signInSteps}>
-          {ORDER.map((id) => (
-            <li key={id}>{t.station[id]}</li>
-          ))}
-        </ol>
-        <p className="calling-says" aria-hidden="true">
-          {t.signInSteps}
-        </p>
       </Gate>
     );
   }
@@ -327,7 +328,7 @@ function Console({ me, route, onEnded }: { me: Me; route: string; onEnded: () =>
           />
         </div>
       </header>
-      <main className="work">
+      <main>
         {failed ? (
           <div className="page">
             <div className="empty">
@@ -496,16 +497,19 @@ function Step(props: {
   );
 }
 
-/** When another stop opens, it is brought to the top of the window and its name takes the focus. Not on arriving
- *  at the page, which starts at its top. */
+/** Brings the open stop to the top of the window, under the board line, and gives its name the focus. */
+function arrive() {
+  const title = window.document.getElementById("stop-title");
+  title?.closest(".step")?.scrollIntoView({ block: "start" });
+  title?.focus({ preventScroll: true });
+}
+
+/** When another stop opens, it is brought into view. Not on arriving at the page, which starts at its top. */
 function useArrival(open: string | undefined) {
   const arrived = useRef(false);
   useEffect(() => {
     if (!arrived.current) return void (arrived.current = true);
-    const title = window.document.getElementById("stop-title");
-    if (!title) return;
-    title.closest(".step")?.scrollIntoView({ block: "start" });
-    title.focus({ preventScroll: true });
+    arrive();
   }, [open]);
 }
 
@@ -596,6 +600,13 @@ function Widget(props: {
   const [saved, setSaved] = useState(false);
   const wide = useMedia(WIDE);
   useArrival(open);
+  // Another stop opened, by whatever road (a row, the board line, the browser's back): what was typed and not
+  // saved in the last one is let go, with its notes.
+  useEffect(() => {
+    setEdits(null);
+    setFaults([]);
+    setSaved(false);
+  }, [open]);
 
   const load = useCallback(() => {
     void call<Draft>("GET", `/widgets/${row.widget_id}/draft`).then((found) => {
@@ -637,13 +648,7 @@ function Widget(props: {
   const changed = JSON.stringify(edited) !== JSON.stringify(document);
   const pending = liveDocument ? changes(liveDocument, document) : [];
   const address = (id: StationId) => `/widgets/${row.widget_id}/${id}`;
-
-  function openStation(id: StationId) {
-    setEdits(null);
-    setFaults([]);
-    setSaved(false);
-    go(address(id));
-  }
+  const openStation = (id: StationId) => go(address(id));
 
   /** Saves the document as the draft's next revision; false when it was refused, with the reasons shown. */
   async function put(sent: WidgetDocument): Promise<boolean> {
@@ -805,13 +810,21 @@ function Widget(props: {
   return (
     <>
       <Band label={t.status}>
-        <Standing state={state} live={t.states.live} notLive={t.notLiveWord} waiting={t.states.waiting} />
+        <Standing state={state} words={t.standing} />
         <p className="says" aria-live="polite">
           {next.says}
         </p>
-        {/* The one next thing, unless it is already open below. */}
-        {next.to && next.to !== shown && (
-          <a className="primary" href={address(next.to)} onClick={onRoute(address(next.to))}>
+        {/* The one next thing. When its stop is already open, further down the page, it is brought back into view. */}
+        {next.to && (
+          <a
+            className="primary"
+            href={address(next.to)}
+            onClick={(event) => {
+              if (next.to !== shown) return onRoute(address(next.to!))(event);
+              event.preventDefault();
+              arrive();
+            }}
+          >
             {next.label}
             <Glyph path={ICON.on} />
           </a>
@@ -928,7 +941,7 @@ function NewWidget(props: { tenant: string; open?: string; onCreated: (widgetId:
   return (
     <>
       <Band label={t.status}>
-        <Standing state="setup" live={t.states.live} notLive={t.notLiveWord} waiting={t.states.waiting} />
+        <Standing state="setup" words={t.standing} />
         <p className="says">
           {t.timeLeft(timeLeft(track))}. {t.bandNew}
         </p>
@@ -952,8 +965,9 @@ function NewWidget(props: { tenant: string; open?: string; onCreated: (widgetId:
                 station={one}
                 number={index + 1}
                 open={one.id === shown}
-                says={t.stationIntro[one.id]}
-                meta={t.minutes(one.minutes)}
+                // The agent, once chosen, is summed up as it is on a saved widget's page.
+                says={one.id === "agent" && one.state === "done" && one.id !== shown ? t.answersFrom(document.agent_profile) : t.stationIntro[one.id]}
+                meta={one.state === "done" ? t.change : t.minutes(one.minutes)}
                 lamp={one.id === "live" ? "setup" : undefined}
                 locked={reachable(one.id) ? undefined : FIRST.includes(one.id) ? t.notYet : t.afterDraft}
                 onOpen={() => go(`/widgets/new/${one.id}`)}

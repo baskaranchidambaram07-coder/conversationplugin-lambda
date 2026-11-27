@@ -317,11 +317,11 @@ test("the install code is filled in for the widget, a page of the site is checke
   await address.fill("http://127.0.0.1:4174/hosts/plain.html");
   await address.press("Enter"); // the keyboard checks too
   await expect(page.getByText("The assistant cannot appear on this page yet.")).toBeVisible();
-  await expect(page.getByText("Is the chat's script tag on it? No — add the script tag for this widget")).toBeVisible();
+  await expect(page.getByText("Is the chat's script tag on it? No: add the script tag for this widget")).toBeVisible();
 
   await address.fill("https://elsewhere.example/");
   await page.getByRole("button", { name: "Check", exact: true }).click();
-  await expect(page.getByText("Does the page answer? No — the page is not on one of this widget's allowed sites")).toBeVisible();
+  await expect(page.getByText("Does the page answer? No: the page is not on one of this widget's allowed sites")).toBeVisible();
   expect(await serious(page)).toEqual([]);
   await page.getByRole("button", { name: "Continue to Go live" }).click();
   await expect(page).toHaveURL(`${CONSOLE}/widgets/w_gateway/live`);
@@ -374,7 +374,7 @@ test("a widget is published, changed and published again, compared, and rolled b
   });
 
   await signIn(page, `/widgets/${widget}/live`, await platformAdministrator(page, "publisher"));
-  await expect(page.getByRole("heading", { name: "Not live yet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Not live", exact: true })).toBeVisible();
   await expect(standing(page)).toContainText("Not live");
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await expect(page.getByText("Published. Version 1 is live; visitors see it within half a minute.")).toBeVisible();
@@ -386,7 +386,7 @@ test("a widget is published, changed and published again, compared, and rolled b
   await page.getByLabel("Title", { exact: true }).fill("Second title");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved. Visitors see it once you publish.")).toBeVisible();
-  await expect(standing(page)).toContainText("Changes waiting");
+  await expect(standing(page)).toContainText("Live · changes waiting");
   await expect(standing(page)).toContainText("Visitors still see version 1. 1 change is waiting to be published.");
   await standing(page).getByRole("link", { name: "Review and publish" }).click(); // the one next thing, from the board line
   await expect(page).toHaveURL(`${CONSOLE}/widgets/${widget}/live`);
@@ -478,7 +478,7 @@ test("a widget that is not live says so on every page, and the page check says t
   await expect(page.getByText("This code shows nothing by itself. The assistant appears on your pages only after you publish")).toBeVisible();
   await page.getByLabel("Page address").fill("http://127.0.0.1:4174/hosts/plain.html");
   await page.getByRole("button", { name: "Check", exact: true }).click();
-  await expect(page.getByText("Is the widget live for this site? No — this widget is not live yet; publish it on Go live")).toBeVisible();
+  await expect(page.getByText("Is the widget live for this site? No: this widget is not live yet; publish it on Go live")).toBeVisible();
   // A page with everything in place: the check's own answer is that nothing appears yet, with the way to Go live.
   await page.route("**/install-check", async (route) => {
     const reply = await route.fetch();
