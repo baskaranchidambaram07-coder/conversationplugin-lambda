@@ -226,18 +226,6 @@ export function LookEditor(props: {
             </div>
           )}
         </Field>
-        <Field label={t.logo} hint={value.avatar ? t.logoUnused : t.logoHint}>
-          {(id) => (
-            <input
-              id={id}
-              type="url"
-              spellCheck={false}
-              placeholder="https://"
-              value={value.logo_url ?? ""}
-              onChange={(event) => change({ logo_url: event.target.value.trim() || null })}
-            />
-          )}
-        </Field>
         <div className="grid">
           <fieldset>
             <legend>{t.scheme}</legend>

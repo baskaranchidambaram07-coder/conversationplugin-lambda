@@ -13,7 +13,9 @@ Decided with the product owner on 27 November 2026:
 - **Voice goes straight to Amazon Transcribe** from the visitor's browser, through a short-lived link the gateway
   signs. Lambda cannot hold a WebSocket open.
 - **The console is redesigned freely,** with the Purple Fabric design language as a guide and not a rule: a fluid
-  layout, a stronger look, and the Sites step merged into the step before Go live.
+  layout, a stronger look, and the Sites step merged into the step before Go live. It offers one image, the
+  assistant's picture: the logo address filled the same place in the chat and showed only without a picture, so the
+  console no longer sets one, and clears one stored before when it saves the widget.
 - **The College pages and the language sample sites are left out.** Every product function stays.
 
 ## 1. What runs where

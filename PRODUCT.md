@@ -11,7 +11,7 @@ web
 - **Visitors to a customer's website**, who open the chat to ask a question. For the first customer, Goodenough College in London, there are two kinds, and they matter equally:
   - public visitors: prospective residents and their families, finding out about the College;
   - signed-in residents: international postgraduate students and their families, from about 80 countries. Many use phones, and many read English as a second language.
-- **Customer administrators**, who set up a widget (title, colour, logo, the agent, allowed sites) without engineering help.
+- **Customer administrators**, who set up a widget (title, colour, the assistant's picture, the agent, allowed sites) without engineering help.
 
 ## Product Purpose
 
@@ -26,7 +26,7 @@ One hosted widget, white-labelled per customer, that puts a Purple Fabric agent 
 - The widget lives on someone else's page: it must coexist with any host design, script or content policy, and never break the page.
 - Closed, it is a small launcher over the customer's page. Open, it is a chat panel on larger screens and the whole screen on phones.
 - A first answer takes two to five seconds to start, and long answers stream in over many seconds.
-- Customers configure each widget's title, colour and logo, welcome text and suggested questions.
+- Customers configure each widget's title, colour and the assistant's picture, welcome text and suggested questions.
 
 ## Capabilities and Constraints
 
@@ -38,7 +38,7 @@ One hosted widget, white-labelled per customer, that puts a Purple Fabric agent 
 
 ## Brand Commitments
 
-- The widget wears the customer's brand: their title, brand colour, logo and the assistant's picture, configured per widget. Nothing of ours appears except one small "Powered by Purple Fabric" note inside the open chat.
+- The widget wears the customer's brand: their title, brand colour and the assistant's picture, configured per widget. The console offers that one image (the user's choice, 27 November 2026); a logo address in a widget made before, or from a file, is cleared the next time the console saves it. Nothing of ours appears except one small "Powered by Purple Fabric" note inside the open chat.
 - The closed launcher is small and out of the way: a round button with a spoken name, in the customer's colour or filled with the assistant's picture, covering as little of the host page as possible. A customer may add a short greeting beside it, shown a moment after each page loads until the visitor opens the chat or dismisses it (the loader stores nothing on the visitor's device).
 - The launcher and the chat are drawn in the PF design language (PFDL), Intellect's own design system (the user's choice, 20 November 2026): its slate surfaces, cobalt primary, Roboto, corners and copy rules. The admin console takes the design language as a guide, not a rule (the user's choice, 27 November 2026). A widget's brand colour stands in for the primary. Until its component package can be installed, the token values are written out in our own stylesheets.
 - The chat keeps the familiar AI chat window's arrangement (the user's choice, 17 November 2026): answers as plain text beside the assistant's picture, the visitor's words in a bubble of the widget's colour, one composer, the AI notice under it.

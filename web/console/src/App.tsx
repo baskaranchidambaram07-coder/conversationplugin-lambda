@@ -651,7 +651,10 @@ function Widget(props: {
   const openStation = (id: StationId) => go(address(id));
 
   /** Saves the document as the draft's next revision; false when it was refused, with the reasons shown. */
-  async function put(sent: WidgetDocument): Promise<boolean> {
+  async function put(edits: WidgetDocument): Promise<boolean> {
+    // The console keeps one image, the assistant's picture. A logo address stored before that is cleared here, so
+    // none can come back unseen once the picture is removed; Go live names the change.
+    const sent = { ...edits, public: { ...edits.public, logo_url: null } };
     setSaving(true);
     try {
       const { revision } = await call<{ revision: number }>("PUT", `/widgets/${row.widget_id}/draft`, { revision: draft!.revision, document: sent });

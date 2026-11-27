@@ -245,13 +245,9 @@ export const strings = {
   black: "black",
   faintOnLight: "On light screens these buttons hardly stand out from the chat's light background.",
   greyOnDark: "On dark screens this colour gives way to a light grey, so the buttons stay visible.",
-  logo: "Logo address",
-  logoHint:
-    "Used when there is no assistant picture. A link to a square image kept on your own site, on https. It shows in the chat only, never on the round button. With neither, the chat shows the title's initials.",
-  logoUnused: "Not used while there is an assistant picture: the picture shows in its place.",
   picture: "Assistant picture",
   pictureHint:
-    "A picture you upload. It shows on the round button on your pages, at the top of the chat and beside every answer. Cropped to a square; PNG, JPEG, WebP or SVG.",
+    "A picture you upload. It shows on the round button on your pages, at the top of the chat and beside every answer. Without one, the chat shows the title's initials. Cropped to a square; PNG, JPEG, WebP or SVG.",
   choosePicture: "Choose a picture",
   replacePicture: "Replace",
   removePicture: "Remove",
@@ -346,7 +342,7 @@ export const strings = {
     "public.welcome_message": "Welcome text",
     "public.suggested_prompts": "Suggested questions",
     "public.brand_color": "Colour of buttons",
-    "public.logo_url": "Logo address",
+    "public.logo_url": "Logo address (no longer used)", // set before the console kept one image; cleared on the next save
     "public.avatar": "Assistant picture",
     "public.greeting": "Greeting",
     "public.ai_notice": "AI notice",

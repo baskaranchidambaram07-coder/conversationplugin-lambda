@@ -229,7 +229,7 @@ test("the look is edited beside the chat itself, which shows each change at once
     api_key: "fake-api-key", username: "fake-user", password: "fake-password",
   });
   const document = {
-    public: { title: "Ask Riverside", welcome_message: "Hello.", suggested_prompts: ["When is lunch?"], ai_notice: null, brand_color: "#1F6F5C", logo_url: null, color_scheme: "light", launcher_position: "bottom-right", history_enabled: false },
+    public: { title: "Ask Riverside", welcome_message: "Hello.", suggested_prompts: ["When is lunch?"], ai_notice: null, brand_color: "#1F6F5C", logo_url: "https://logo.invalid/mark.png", color_scheme: "light", launcher_position: "bottom-right", history_enabled: false },
     allowed_domains: ["https://www.example.org"],
     sign_in: "anonymous",
     agent_profile: "fake-pf",
@@ -250,10 +250,9 @@ test("the look is edited beside the chat itself, which shows each change at once
   // The assistant's picture: even an SVG with only a viewBox goes up as a 256 px square of plain pixels, and the
   // preview shows it at once.
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#1F6F5C"/></svg>';
-  await expect(page.getByText("Used when there is no assistant picture.")).toBeVisible(); // what the logo is for
+  await expect(page.getByLabel("Logo address")).toHaveCount(0); // the console keeps one image, the picture
   await page.getByLabel("Assistant picture").setInputFiles({ name: "eva.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
   await expect(page.getByRole("button", { name: "Remove" })).toBeVisible();
-  await expect(page.getByText("Not used while there is an assistant picture")).toBeVisible(); // the picture takes the logo's place
   const picture = chat.locator(".head .mark img");
   await expect(picture).toHaveAttribute("src", /^\/v1\/images\/[0-9a-f]{64}$/);
   await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
@@ -291,6 +290,7 @@ test("the look is edited beside the chat itself, which shows each change at once
   await expect(page.getByRole("heading", { level: 1, name: "Ask the Riverside desk" })).toBeVisible();
   const saved = (await api("GET", `/widgets/${widget}/draft`)) as { document: { public: Record<string, unknown> } };
   expect(saved.document.public).toMatchObject({ voice_enabled: true, voice_languages: ["hi-IN", "en-GB", "en-US"], browser_speech: "allowed" });
+  expect(saved.document.public.logo_url).toBeNull(); // a logo address stored earlier does not outlive a save
   expect(await serious(page)).toEqual([]);
   await page.getByRole("button", { name: "Continue to Sites and install" }).click();
   await expect(page).toHaveURL(`${CONSOLE}/widgets/${widget}/install`);
