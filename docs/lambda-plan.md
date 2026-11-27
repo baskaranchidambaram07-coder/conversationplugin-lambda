@@ -157,11 +157,11 @@ platform did, so the entry reads them once per instance and sets the same `UCP_*
 - [x] Repository made from `v1.1.0`, on `develop`
 - [x] This plan
 - [x] Demonstration material removed (College pages, language sites, their tests)
-- [ ] Backend: AWS helper (credentials, signing), database sign-in by IAM token
-- [ ] Backend: shared limits, breaker and running turns in PostgreSQL (migration 0013)
-- [ ] Backend: files in S3, verdict from the scan's tag, the two-step upload, ClamAV removed
-- [ ] Backend: voice link; the voice socket removed
-- [ ] Backend: Lambda entry (secrets, headers, connections), `ops` function
+- [x] Backend: AWS helper (credentials, signing), database sign-in by IAM token
+- [x] Backend: shared limits, breaker and running turns in PostgreSQL (migration 0013)
+- [x] Backend: files in S3, verdict from the scan's tag, the two-step upload, ClamAV removed
+- [x] Backend: voice link; the voice socket removed
+- [x] Backend: Lambda entry (secrets, headers, connections), `ops` function
 - [ ] Chat: upload in three steps, voice straight to Transcribe, body hash
 - [ ] Console: redesign
 - [ ] Infrastructure: Terraform, IAM policies, packaging, scripts

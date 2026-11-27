@@ -1,27 +1,27 @@
-"""Voice through the gateway (M11): consent, the voice socket and its limits, and answers read aloud. Speech comes
-from the fake speech service, which hears a fixed question in any voiced audio and speaks silence."""
+"""Voice through the gateway (M11; docs/lambda-plan.md, 3.2): consent, the link that lets a visitor's browser speak to
+the speech service and the limits on it, and answers read aloud. Speech is the fake service: its listening happens in
+a stand-in for the service's socket (test_aws_speech.py speaks to it), and it speaks silence."""
 
 import asyncio
 import base64
 import logging
 import secrets
 from dataclasses import replace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import create_async_engine
-from starlette.websockets import WebSocketDisconnect
 
 from tests.test_public import PUBLIC, document
-from tests.test_speech import LOUD, QUIET
 from tests.test_turns import Visitor, events, settings_for, wait_for
 from ucp.gateway.app import create_app
 from ucp.store import Store, files, messages, voice_consents
 from ucp.widgets import seed
 
 BASE = "https://chat.example.net"
-SOCKET = "wss://chat.example.net/v1/voice"
+HEARS_AT = "ws://127.0.0.1:8320"  # where the stand-in would listen; these tests only read the address
 VOICE = {**PUBLIC, "voice_enabled": True, "voice_languages": ["en-GB", "hi-IN"]}
 
 
@@ -49,44 +49,27 @@ def speaking(database_url):
     return ids
 
 
-def gateway_with(database_url, fake_pf, scanner, speech: str):
-    return TestClient(create_app(replace(settings_for(database_url, fake_pf, scanner), speech=speech)), base_url=BASE)
+def gateway_with(database_url, fake_pf, **settings):
+    settings = replace(settings_for(database_url, fake_pf), listen_endpoint=HEARS_AT, **settings)
+    return TestClient(create_app(settings), base_url=BASE)
 
 
 @pytest.fixture
-def voiced(database_url, fake_pf, fake_scanner):
-    with gateway_with(database_url, fake_pf, fake_scanner, "fake") as client:
+def voiced(database_url, fake_pf):
+    with gateway_with(database_url, fake_pf, speech="fake") as client:
         yield client
-
-
-def token(visitor: Visitor) -> str:
-    return visitor.headers["authorization"].removeprefix("Bearer ")
 
 
 def consent(visitor: Visitor, engine: str = "service"):
     return visitor.client.post("/v1/voice/consent", json={"version": 1, "engine": engine}, headers=visitor.headers)
 
 
-def listen(client: TestClient, start: dict, audio: list[bytes], origin: str = BASE) -> list[dict]:
-    """Opens the voice socket, speaks, stops, and returns every message until it closes."""
-    with client.websocket_connect(SOCKET, headers={"origin": origin}) as socket:
-        socket.send_json(start)
-        for frame in audio:
-            socket.send_bytes(frame)
-        socket.send_json({"type": "stop"})
-        replies = []
-        try:
-            while True:
-                replies.append(socket.receive_json())
-        except WebSocketDisconnect:
-            return replies
+def link(visitor: Visitor, language: str = "en-GB", **headers):
+    asked = {**visitor.headers, **headers}
+    return visitor.client.post("/v1/voice/listen", json={"language": language}, headers=asked)
 
 
-def started(visitor: Visitor, language: str = "en-GB") -> dict:
-    return {"type": "start", "token": token(visitor), "language": language}
-
-
-def test_a_spoken_question_is_heard_word_by_word_then_whole_and_nothing_of_it_is_kept(
+def test_a_visitor_who_consented_is_given_somewhere_to_speak_and_nothing_of_it_is_kept(
     voiced, speaking, database_url, caplog
 ):
     visitor = Visitor(voiced, speaking["on"])
@@ -94,28 +77,35 @@ def test_a_spoken_question_is_heard_word_by_word_then_whole_and_nothing_of_it_is
     kept_before = asyncio.run(_counts(database_url))
     caplog.set_level(logging.INFO)
 
-    replies = listen(voiced, started(visitor), [LOUD] * 8 + [QUIET] * 2)
+    given = link(visitor, "hi-IN")
 
-    assert replies[0] == {"type": "partial", "text": "When"}
-    assert {"type": "partial", "text": "When does the"} in replies
-    assert replies[-1] == {"type": "final", "text": "When does the library open?"}
-    assert asyncio.run(_counts(database_url)) == kept_before  # no message, no file: nothing of the voice is kept
-    assert "library" not in caplog.text  # what was heard is never logged
+    assert given.status_code == 200 and given.json()["expires_in"] == 60
+    address = urlsplit(given.json()["url"])
+    assert f"{address.scheme}://{address.netloc}{address.path}" == f"{HEARS_AT}/stream-transcription-websocket"
+    asked = {name: values[0] for name, values in parse_qs(address.query).items()}
+    assert asked == {"language-code": "hi-IN", "media-encoding": "pcm", "sample-rate": "16000"}
+    assert asyncio.run(_counts(database_url)) == kept_before  # no message, no file: the gateway hears nothing
+    assert given.json()["url"] not in caplog.text  # an address someone could speak to is never logged
 
 
-def test_hindi_is_heard_in_hindi(voiced, speaking):
-    visitor = Visitor(voiced, speaking["on"])
-    consent(visitor)
-    assert listen(voiced, started(visitor, "hi-IN"), [LOUD])[-1] == {"type": "final", "text": "पुस्तकालय कब खुलता है?"}
+def test_on_aws_the_link_is_an_address_at_transcribe_signed_for_this_utterance(database_url, fake_pf, speaking):
+    with gateway_with(database_url, fake_pf, speech="aws", region="eu-west-2") as client:
+        visitor = Visitor(client, speaking["on"])
+        consent(visitor)
+        address = link(visitor).json()["url"]
+
+    assert address.startswith("wss://transcribestreaming.eu-west-2.amazonaws.com:8443/stream-transcription-websocket?")
+    assert "language-code=en-GB" in address and "X-Amz-Expires=60" in address and "X-Amz-Signature=" in address
+    assert "not-a-real-secret" not in address  # only a signature travels, never the key that made it
 
 
 def test_consent_is_recorded_once_given_and_only_where_voice_is_on(voiced, speaking, database_url):
     visitor = Visitor(voiced, speaking["on"])
     assert consent(visitor, "device").status_code == 204
-    refused = listen(voiced, started(visitor), [LOUD])  # consent to the device's own recogniser is not to ours
-    assert refused[-1]["error"]["code"] == "forbidden"
+    # Consent to the device's own recogniser is not consent to our speech service.
+    assert link(visitor).json()["code"] == "forbidden"
     assert consent(visitor).status_code == 204
-    assert listen(voiced, started(visitor), [LOUD])[-1]["type"] == "final"
+    assert link(visitor).status_code == 200
     rows = asyncio.run(_consents(database_url, speaking["on"]))
     assert ("anonymous", 1, "device") in rows and ("anonymous", 1, "service") in rows
 
@@ -124,56 +114,35 @@ def test_consent_is_recorded_once_given_and_only_where_voice_is_on(voiced, speak
     assert consent(Visitor(voiced, speaking["on"]), "google").status_code == 400
 
 
-def test_the_socket_refuses_other_sites_bad_starts_ended_sessions_and_languages_not_offered(voiced, speaking):
+def test_no_link_for_other_sites_ended_sessions_languages_not_offered_or_a_widget_without_voice(voiced, speaking):
     visitor = Visitor(voiced, speaking["on"])
     consent(visitor)
-    with pytest.raises(WebSocketDisconnect):  # refused before it opens
-        listen(voiced, started(visitor), [], origin="https://evil.example")
 
-    def refusal(start) -> str:
-        return listen(voiced, start, [])[-1]["error"]["code"]
-
-    assert refusal({"type": "stop"}) == "invalid_request"
-    assert refusal({"type": "start", "language": "en-GB"}) == "invalid_request"
-    assert refusal({"type": "start", "token": "s_not-a-session", "language": "en-GB"}) == "session_expired"
-    assert refusal(started(visitor, "fr-FR")) == "forbidden"  # a language, but not one this widget offers
-    quiet = Visitor(voiced, speaking["off"])
-    assert refusal(started(quiet)) == "forbidden"
+    assert link(visitor, origin="https://evil.example").json()["code"] == "forbidden"
+    assert link(visitor, authorization="Bearer s_not-a-session").json()["code"] == "session_expired"
+    assert link(visitor, "fr-FR").json()["code"] == "forbidden"  # a language, but not one this widget offers
+    assert link(visitor, "tlh").status_code == 400  # not a language at all
+    assert link(Visitor(voiced, speaking["off"])).json()["code"] == "forbidden"
 
 
-def test_audio_too_big_too_fast_or_not_audio_is_refused(voiced, speaking):
-    visitor = Visitor(voiced, speaking["on"])
-    consent(visitor)
-    assert listen(voiced, started(visitor), [LOUD + LOUD])[-1]["error"]["code"] == "invalid_request"  # 400 ms
-    assert listen(voiced, started(visitor), [LOUD[:-1]])[-1]["error"]["code"] == "invalid_request"  # half a sample
-    assert listen(voiced, started(visitor), [LOUD] * 30)[-1]["error"]["code"] == "rate_limited"  # 6 s in an instant
-
-    with voiced.websocket_connect(SOCKET, headers={"origin": BASE}) as socket:
-        socket.send_json(started(visitor))
-        socket.send_text("not a message")
-        assert socket.receive_json()["error"]["code"] == "invalid_request"
-
-
-def test_a_tenant_listens_to_so_many_visitors_at_once_and_a_visitor_speaks_so_often(voiced, speaking):
+def test_a_tenant_has_so_many_visitors_speaking_at_once_and_a_visitor_speaks_so_often(voiced, speaking):
     first, second = Visitor(voiced, speaking["one"]), Visitor(voiced, speaking["one"])
     consent(first), consent(second)
-    with voiced.websocket_connect(SOCKET, headers={"origin": BASE}) as socket:
-        socket.send_json(started(first))
-        socket.send_bytes(LOUD)
-        socket.send_bytes(LOUD)
-        assert socket.receive_json()["type"] == "partial"  # listening now
-        assert listen(voiced, started(second), [LOUD])[-1]["error"]["code"] == "rate_limited"
+    assert link(first).status_code == 200  # the tenant's one listener, for the ten seconds a link counts
+    refused = link(second)
+    assert refused.status_code == 429 and 1 <= int(refused.headers["retry-after"]) <= 10
+
     chatty = Visitor(voiced, speaking["on"])
     consent(chatty)
-    codes = [listen(voiced, started(chatty), [])[-1].get("error", {}).get("code") for _ in range(11)]
-    assert codes[:10] == [None] * 10 and codes[10] == "rate_limited"
+    codes = [link(chatty).status_code for _ in range(11)]
+    assert codes[:10] == [200] * 10 and codes[10] == 429
 
 
-def test_without_a_speech_service_the_socket_says_voice_is_unavailable(database_url, fake_pf, fake_scanner, speaking):
-    with gateway_with(database_url, fake_pf, fake_scanner, "none") as client:
+def test_without_a_speech_service_voice_is_unavailable_and_the_chat_falls_back(database_url, fake_pf, speaking):
+    with gateway_with(database_url, fake_pf, speech="none") as client:
         visitor = Visitor(client, speaking["on"])
         consent(visitor)
-        error = listen(client, started(visitor), [LOUD])[-1]["error"]
+        error = link(visitor).json()
         assert (error["code"], error["retryable"]) == ("assistant_unavailable", True)
 
 

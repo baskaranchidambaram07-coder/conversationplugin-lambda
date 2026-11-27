@@ -6,11 +6,12 @@ import logging
 import re
 import secrets
 import time
+from datetime import timedelta
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from fakepf.app import FINAL
@@ -20,8 +21,8 @@ from tests.test_sessions import KEYS
 from ucp.gateway.app import create_app
 from ucp.protocol import ADAPTERS, Message
 from ucp.settings import Settings
-from ucp.store import Store, messages
-from ucp.turns import Breaker, Turns
+from ucp.store import Owner, Store, messages
+from ucp.turns import Turns
 from ucp.widgets import seed
 
 EVENTS = ADAPTERS["StreamEvent"]
@@ -61,15 +62,16 @@ def widgets(database_url):
     return ids
 
 
-def settings_for(database_url: str, fake_pf: str, scanner: str | None = None) -> Settings:
+def settings_for(database_url: str, fake_pf: str, bucket=None) -> Settings:
     profiles = {"fake": pf_profile(fake_pf), "nowhere": pf_profile("http://127.0.0.1:9")}
-    keys = {"session_keys": KEYS, "agent_profiles": json.dumps(profiles), "clamd_address": scanner}
-    return Settings(database_url=database_url, **keys)
+    keys = {"session_keys": KEYS, "agent_profiles": json.dumps(profiles)}
+    files = {"files_bucket": "test-files", "files_endpoint": bucket.endpoint} if bucket else {}
+    return Settings(database_url=database_url, **keys, **files)
 
 
 @pytest.fixture
-def gateway(database_url, fake_pf, fake_scanner):
-    app = create_app(settings_for(database_url, fake_pf, fake_scanner))
+def gateway(database_url, fake_pf, fake_bucket):
+    app = create_app(settings_for(database_url, fake_pf, fake_bucket))
     with TestClient(app, base_url="https://chat.example.net") as client:
         yield client
 
@@ -395,12 +397,54 @@ def test_a_widget_whose_agent_profile_is_missing_is_unavailable_not_broken(datab
     assert response.status_code == 503 and response.json()["code"] == "assistant_unavailable"
 
 
-def test_the_breaker_opens_on_the_threshold_and_closes_on_a_success():
-    breaker = Breaker(threshold=2, cooldown=30)
+def test_a_circuit_one_instance_opens_holds_on_every_other_until_the_connection_answers(database_url, fake_pf, widgets):
+    def instance() -> TestClient:
+        client = TestClient(create_app(settings_for(database_url, fake_pf)), base_url="https://chat.example.net")
+        client.__enter__()
+        client.app.state.turns = Turns(client.app.state.store, retry_wait=0, breaker=(2, 30))
+        return client
 
-    breaker.record(False)
-    assert breaker.retry_after() is None
-    breaker.record(False)
-    assert 29 <= breaker.retry_after() <= 30
-    breaker.record(True)
-    assert breaker.retry_after() is None and breaker.failures == 0
+    one, other = instance(), instance()
+    try:
+        failing = Visitor(one, widgets["broken"])
+        for _ in range(2):
+            assert events(failing.ask(failing.conversation(), "Hello"))[-1].type == "message.failed"
+        elsewhere = Visitor(other, widgets["broken"])
+        refused = elsewhere.ask(elsewhere.conversation(), "Hello")
+        assert refused.status_code == 503 and 1 <= int(refused.headers["retry-after"]) <= 30
+        # The same tenant's other connection is untouched, and its answers do not clear this one's count.
+        working = Visitor(other, widgets["open"])
+        assert events(working.ask(working.conversation(), "Hello"))[-1].type == "message.completed"
+        assert elsewhere.ask(elsewhere.conversation(), "Hello").status_code == 503
+    finally:
+        one.__exit__(None, None, None)
+        other.__exit__(None, None, None)
+
+
+@pytest.mark.anyio
+async def test_failures_in_a_row_are_counted_in_the_database_and_cleared_when_the_connection_answers(store):
+    connection = f"agent:t_{secrets.token_hex(4)}:fake"
+
+    assert await store.failures(connection) is None
+    await store.failed(connection)
+    await store.failed(connection)
+    failures, since = await store.failures(connection)
+    assert failures == 2 and 0 <= since < 5
+    await store.recovered(connection)
+    assert await store.failures(connection) is None
+
+
+@pytest.mark.anyio
+async def test_a_tenants_running_turns_are_counted_wherever_they_run_and_abandoned_ones_are_not(store):
+    tenant = f"t_{secrets.token_hex(4)}"
+    mine = Owner(tenant, "w_any", "u_any")
+    for key in ("k_1", "k_2"):
+        conversation = await store.create_conversation(mine)
+        await store.start_turn(mine, conversation.id, key, "Hello", 1)
+    assert await store.running_turns(tenant) == 2
+    assert await store.running_turns("t_someone_else") == 0
+
+    async with store.engine.begin() as db:  # as if their gateway had stopped mid-answer, long ago
+        long_ago = {"updated_at": func.now() - timedelta(minutes=7)}
+        await db.execute(update(messages).where(messages.c.status == "in_progress").values(long_ago))
+    assert await store.running_turns(tenant) == 0

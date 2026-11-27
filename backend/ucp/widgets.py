@@ -29,8 +29,8 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from ucp import database
 from ucp.identity import Identity
 from ucp.protocol import Id, WidgetConfig
 from ucp.store import Store, new_id
@@ -78,7 +78,7 @@ class Limits(BaseModel):
     messages_per_minute_per_session: Annotated[int, Field(gt=0)] = 10
     concurrent_turns: Annotated[int, Field(gt=0)] = 50  # across the tenant, on one gateway instance
     utterances_per_minute_per_session: Annotated[int, Field(gt=0)] = 10  # voice questions spoken (M11)
-    concurrent_listeners: Annotated[int, Field(gt=0)] = 20  # voice sockets open across the tenant, on one instance
+    concurrent_listeners: Annotated[int, Field(gt=0)] = 20  # the tenant's visitors speaking at once (ucp.gateway.voice)
 
 
 class WidgetDocument(BaseModel):
@@ -262,7 +262,7 @@ async def _main(argv: list[str]) -> None:
     if args.command in ("new-id", "new-secret"):  # nothing stored: no database needed
         print("\n".join(await run(None, argv)))
         return
-    engine = create_async_engine(os.environ["UCP_DATABASE_URL"])
+    engine = database.engine(os.environ["UCP_DATABASE_URL"])
     try:
         lines = await run(Store(engine), argv)
     finally:

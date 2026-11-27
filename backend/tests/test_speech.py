@@ -121,4 +121,4 @@ def test_the_fake_speaks_silence_as_long_as_the_text_takes_and_no_service_listen
     assert silence(0)[:4] == b"RIFF"
     assert asyncio.run(NoSpeech().speak("Hello", "en-GB")) is None
     with pytest.raises(SpeechUnavailable):
-        collect(NoSpeech().listen(frames(LOUD), "en-GB"))
+        asyncio.run(NoSpeech().link("en-GB"))

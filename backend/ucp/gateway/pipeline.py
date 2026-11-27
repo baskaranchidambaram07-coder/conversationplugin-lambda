@@ -3,7 +3,6 @@ access log without secrets, and one error format. Every error the gateway sends 
 nothing from PF, the framework or a stack trace reaches the browser (R13)."""
 
 import logging
-import re
 import secrets
 import sys
 import time
@@ -20,9 +19,7 @@ from ucp.protocol import ApiError
 log = logging.getLogger("ucp.gateway")
 access = logging.getLogger("ucp.access")
 
-MAX_BODY = 64 * 1024  # a question is at most 4,000 characters and a host token 8 KB
-UPLOAD = re.compile(r"/v1/conversations/[A-Za-z0-9_-]{1,64}/files")
-MAX_UPLOAD = 10 * 1024 * 1024  # an attachment (ucp.files); only its upload route takes more than MAX_BODY
+MAX_BODY = 64 * 1024  # a question is at most 4,000 characters and a host token 8 KB; files go to S3, not here
 correlation: ContextVar[str] = ContextVar("correlation", default="r_none")
 
 type Code = Literal[
@@ -115,8 +112,7 @@ class Pipeline:
         started, status, received = time.perf_counter(), 500, 0
         scope.setdefault("state", {})["received"] = started  # for the gateway's own share of a first word (ucp.turns)
         response_started = False
-        uploading = scope["method"] == "POST" and UPLOAD.fullmatch(scope["path"])
-        limit = MAX_UPLOAD if uploading else MAX_BODY
+        limit = MAX_BODY
 
         async def limited_receive():
             nonlocal received

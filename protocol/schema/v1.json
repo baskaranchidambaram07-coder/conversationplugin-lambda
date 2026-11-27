@@ -321,7 +321,7 @@
     },
     "FileBlock": {
       "additionalProperties": false,
-      "description": "A file the visitor attached to a question (M10), downloaded from\nGET /v1/conversations/{id}/files/{file id}. Also the reply to an upload.",
+      "description": "A file the visitor attached to a question (M10), downloaded from\nGET /v1/conversations/{id}/files/{file id}. Also the reply when an uploaded file is kept.",
       "properties": {
         "type": {
           "const": "file",
@@ -361,6 +361,26 @@
       "title": "FileBlock",
       "type": "object"
     },
+    "FileRequest": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/conversations/{id}/files: keep an uploaded file. While its scan has no verdict the reply is\n`assistant_unavailable` with `retry_after`; asking again is safe.",
+      "properties": {
+        "upload": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload",
+        "name"
+      ],
+      "title": "FileRequest",
+      "type": "object"
+    },
     "Filing": {
       "additionalProperties": false,
       "description": "Body of PATCH /v1/conversations/{id}, and optionally of POST /v1/conversations: the project a chat is filed\nunder, or null for none. Signed-in visitors only.",
@@ -390,6 +410,42 @@
     "Index": {
       "minimum": 0,
       "type": "integer"
+    },
+    "ListenLink": {
+      "additionalProperties": false,
+      "description": "A WebSocket address at the speech service, for one utterance. The browser sends 16 kHz, 16-bit, mono\nlittle-endian PCM there in AWS's event-stream frames and reads what was heard from the events it sends back.",
+      "properties": {
+        "url": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_in": {
+          "description": "Seconds in which the socket must be opened.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "url",
+        "expires_in"
+      ],
+      "title": "ListenLink",
+      "type": "object"
+    },
+    "ListenRequest": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/voice/listen: the visitor is about to speak, in this language.",
+      "properties": {
+        "language": {
+          "$ref": "#/$defs/VoiceLanguage"
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "title": "ListenRequest",
+      "type": "object"
     },
     "MarkdownBlock": {
       "additionalProperties": false,
@@ -986,6 +1042,55 @@
       "title": "UnknownBlock",
       "type": "object"
     },
+    "Upload": {
+      "additionalProperties": false,
+      "description": "Where the file's bytes go: one PUT to `url` with the file as the body, of exactly the size given. Then its\n`id` is sent to POST /v1/conversations/{id}/files, which keeps it once it has been scanned.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "url": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_in": {
+          "description": "Seconds the address is good for.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "expires_in"
+      ],
+      "title": "Upload",
+      "type": "object"
+    },
+    "UploadRequest": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/conversations/{id}/uploads: a file the visitor wants to attach (M10): doc, docx, pdf, jpg,\njpeg or png.",
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "description": "Bytes: at most 10 MB.",
+          "maximum": 10485760,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "size"
+      ],
+      "title": "UploadRequest",
+      "type": "object"
+    },
     "VoiceConsent": {
       "additionalProperties": false,
       "description": "Body of POST /v1/voice/consent: the visitor accepted the voice notice before their first recording.",
@@ -1010,48 +1115,6 @@
         "engine"
       ],
       "title": "VoiceConsent",
-      "type": "object"
-    },
-    "VoiceFailed": {
-      "additionalProperties": false,
-      "description": "The socket could not carry on; it closes after this.",
-      "properties": {
-        "type": {
-          "const": "error",
-          "type": "string"
-        },
-        "error": {
-          "$ref": "#/$defs/ApiError"
-        }
-      },
-      "required": [
-        "type",
-        "error"
-      ],
-      "title": "VoiceFailed",
-      "type": "object"
-    },
-    "VoiceHeard": {
-      "additionalProperties": false,
-      "description": "Everything heard so far, which replaces the last `partial`. `final` is the last message before closing.",
-      "properties": {
-        "type": {
-          "enum": [
-            "partial",
-            "final"
-          ],
-          "type": "string"
-        },
-        "text": {
-          "maxLength": 4000,
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "text"
-      ],
-      "title": "VoiceHeard",
       "type": "object"
     },
     "VoiceLanguage": {
@@ -1079,82 +1142,6 @@
         "zh-CN"
       ],
       "type": "string"
-    },
-    "VoiceReply": {
-      "discriminator": {
-        "mapping": {
-          "error": "#/$defs/VoiceFailed",
-          "final": "#/$defs/VoiceHeard",
-          "partial": "#/$defs/VoiceHeard"
-        },
-        "propertyName": "type"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/VoiceHeard"
-        },
-        {
-          "$ref": "#/$defs/VoiceFailed"
-        }
-      ]
-    },
-    "VoiceRequest": {
-      "discriminator": {
-        "mapping": {
-          "start": "#/$defs/VoiceStart",
-          "stop": "#/$defs/VoiceStop"
-        },
-        "propertyName": "type"
-      },
-      "oneOf": [
-        {
-          "$ref": "#/$defs/VoiceStart"
-        },
-        {
-          "$ref": "#/$defs/VoiceStop"
-        }
-      ]
-    },
-    "VoiceStart": {
-      "additionalProperties": false,
-      "description": "The first message on the voice socket, GET /v1/voice. Binary frames of audio follow: 16 kHz, 16-bit, mono\nlittle-endian PCM, at most 6,400 bytes each.",
-      "properties": {
-        "type": {
-          "const": "start",
-          "type": "string"
-        },
-        "token": {
-          "description": "The session token, sent here rather than in the address so it stays out of logs.",
-          "maxLength": 4096,
-          "minLength": 1,
-          "type": "string"
-        },
-        "language": {
-          "$ref": "#/$defs/VoiceLanguage"
-        }
-      },
-      "required": [
-        "type",
-        "token",
-        "language"
-      ],
-      "title": "VoiceStart",
-      "type": "object"
-    },
-    "VoiceStop": {
-      "additionalProperties": false,
-      "description": "The visitor stopped speaking: the gateway sends the final text and closes the socket.",
-      "properties": {
-        "type": {
-          "const": "stop",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "title": "VoiceStop",
-      "type": "object"
     },
     "WidgetConfig": {
       "additionalProperties": false,
@@ -1373,10 +1360,19 @@
       "$ref": "#/$defs/VoiceConsent"
     },
     {
-      "$ref": "#/$defs/VoiceRequest"
+      "$ref": "#/$defs/UploadRequest"
     },
     {
-      "$ref": "#/$defs/VoiceReply"
+      "$ref": "#/$defs/Upload"
+    },
+    {
+      "$ref": "#/$defs/FileRequest"
+    },
+    {
+      "$ref": "#/$defs/ListenRequest"
+    },
+    {
+      "$ref": "#/$defs/ListenLink"
     }
   ]
 }

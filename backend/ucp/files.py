@@ -1,8 +1,7 @@
 """Attachments (M10-T2): what a visitor may send with a question. PF takes doc, docx, pdf, jpg, jpeg and png only.
 
 A file's type is read from its own bytes and must agree with its name, so a program renamed to .pdf is refused.
-shortcut: no malware scan yet, and files are kept in PostgreSQL; move them to S3 behind GuardDuty Malware Protection
-(M10-T1, T3) before production.
+The bytes are kept in S3 and scanned there before a file is accepted (ucp.blobs).
 """
 
 import io
@@ -59,6 +58,16 @@ def clean_name(name: str) -> str:
         keep = dot and len(extension) <= 10
         base = f"{stem[: NAME_LIMIT - len(extension) - 1]}.{extension}" if keep else base[:NAME_LIMIT]
     return base or "file"
+
+
+def named(name: str, size: int) -> str:
+    """The cleaned name of a file that may be uploaded, judged before a byte of it is read: a type PF takes by its
+    name, not empty and not too big. ValueError otherwise."""
+    clean = clean_name(name)
+    extension = clean.rpartition(".")[2].lower() if "." in clean else ""
+    if extension not in TYPES or not 0 < size <= MAX_BYTES:
+        raise ValueError("not an acceptable file")
+    return clean
 
 
 def checked(name: str, data: bytes) -> tuple[str, str]:

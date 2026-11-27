@@ -19,7 +19,6 @@ import itertools
 import json
 import logging
 import time
-from collections import Counter
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from math import ceil
@@ -37,27 +36,9 @@ PING = ": ping\n\n"
 FILES_READING = 120  # seconds added to the first word's limit when the question brings files for the agent to read
 
 
-class Breaker:
-    """For one agent connection: after `threshold` failures in a row, new turns are refused for `cooldown` seconds
-    rather than each waiting on a connection that is down. The first turn after that tries again."""
-
-    def __init__(self, threshold: int = 5, cooldown: float = 30):
-        self.threshold, self.cooldown = threshold, cooldown
-        self.failures, self.opened = 0, None
-
-    def retry_after(self) -> int | None:
-        if self.opened is None:
-            return None
-        left = self.cooldown - (time.monotonic() - self.opened)
-        return ceil(left) if left > 0 else None
-
-    def record(self, ok: bool) -> None:
-        if ok:
-            self.failures, self.opened = 0, None
-            return
-        self.failures += 1
-        if self.failures >= self.threshold:
-            self.opened = time.monotonic()
+def _connection(tenant_id: str, profile: str) -> str:
+    """The key an agent connection's failures in a row are counted under."""
+    return f"agent:{tenant_id}:{profile}"
 
 
 @dataclass
@@ -87,15 +68,21 @@ class Turns:
         self.first_word, self.whole, self.heartbeat, self.retry_wait = first_word, whole, heartbeat, retry_wait
         self.breaker = breaker
         self.tasks: set[asyncio.Task] = set()
-        self.active: Counter[str] = Counter()
-        self.breakers: dict[str, Breaker] = {}
+        self.troubled: set[str] = set()  # connections this instance has seen fail, to clear when one answers again
 
-    def admit(self, tenant_id: str, profile: str, concurrent: int) -> None:
-        """Refuses a new turn while the agent connection is known to be down, or the tenant has too many running."""
-        wait = self.breakers.setdefault(profile, Breaker(*self.breaker)).retry_after()
-        if wait is not None:
-            raise Problem("assistant_unavailable", retryable=True, retry_after=wait)
-        if self.active[tenant_id] >= concurrent:
+    async def admit(self, tenant_id: str, profile: str, concurrent: int) -> None:
+        """Refuses a new turn while the agent connection is known to be down, or the tenant has too many running.
+        Both are counted in the database, so every instance sees them (docs/lambda-plan.md, L5): after `threshold`
+        failures in a row a connection is left alone for `cooldown` seconds, and the first turn after that tries
+        again."""
+        threshold, cooldown = self.breaker
+        connection = _connection(tenant_id, profile)
+        if found := await self.store.failures(connection):
+            self.troubled.add(connection)
+            failures, since = found
+            if failures >= threshold and since < cooldown:
+                raise Problem("assistant_unavailable", retryable=True, retry_after=max(1, ceil(cooldown - since)))
+        if await self.store.running_turns(tenant_id) >= concurrent:
             raise Problem("rate_limited", retryable=True, retry_after=5)
 
     def start(
@@ -112,7 +99,6 @@ class Turns:
         """Starts answering. With `speak` (a speaker and a language), the answer is also read aloud (M11)."""
         queue: asyncio.Queue[str | None] = asyncio.Queue()
         timing = FirstWord(received if received is not None else time.perf_counter())
-        self.active[tenant_id] += 1
         run = self._run(turn, tenant_id, profile, connector, question, queue, timing, files, speak)
         task = asyncio.create_task(run)
         self.tasks.add(task)
@@ -238,8 +224,6 @@ class Turns:
         except Exception:
             log.exception("turn %s failed, reference %s", turn.answer_id, correlation.get())
             outcome = None
-        finally:
-            self.active[tenant_id] -= 1
 
         agent_message_id = ids[-1] if ids else None
         try:
@@ -260,8 +244,13 @@ class Turns:
                 blocks = [{"type": "markdown", "text": "".join(answer)}] if answer else []
                 await self.store.finish(turn.answer_id, "failed", blocks, error, agent_message_id)
                 send("message.failed", error=error.model_dump(mode="json"))
-            down = isinstance(outcome, Failed) and outcome.code == "assistant_unavailable" and outcome.retryable
-            self.breakers.setdefault(profile, Breaker(*self.breaker)).record(not down)
+            connection = _connection(tenant_id, profile)
+            if isinstance(outcome, Failed) and outcome.code == "assistant_unavailable" and outcome.retryable:
+                self.troubled.add(connection)
+                await self.store.failed(connection)
+            elif connection in self.troubled:
+                self.troubled.discard(connection)
+                await self.store.recovered(connection)
         except Exception:
             log.exception("turn %s could not be stored, reference %s", turn.answer_id, correlation.get())
             send("message.failed", error=api_error("internal_error").model_dump(mode="json"))

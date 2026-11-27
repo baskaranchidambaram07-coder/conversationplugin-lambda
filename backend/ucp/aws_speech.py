@@ -1,26 +1,17 @@
-"""Speech on AWS (M11): Transcribe streaming hears the visitor and Polly reads the answer, in the deployment's own
-region (docs/voice.md). No AWS library, as decided on 14 November: requests are signed here (Signature Version 4),
-audio travels in AWS's event-stream frames over the WebSocket client the gateway already has, and credentials come
-from the task's role, or on a developer's machine from the environment or the AWS command line.
+"""Speech on AWS (M11), in the deployment's own region (docs/voice.md). Amazon Transcribe hears the visitor: their
+browser speaks to its streaming WebSocket directly, through an address signed here, because a Lambda function cannot
+hold a socket open (docs/lambda-plan.md, 3.2). Amazon Polly reads the answer. No AWS library: requests are signed in
+ucp.aws, and the frames Transcribe's socket speaks are written out below for the stand-in the tests use.
 """
 
-import asyncio
-import hashlib
-import hmac
 import json
-import os
 import struct
-import time
 import zlib
-from collections.abc import AsyncIterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import quote, urlsplit
 
 import httpx2
-from websockets.asyncio.client import connect
-from websockets.exceptions import WebSocketException
 
+from ucp.aws import NoCredentials, credentials, presigned, signed_headers
 from ucp.speech import SpeechUnavailable
 
 # Each language: Transcribe's code, then Polly's neural voice and Polly's code (docs/voice.md, section 4.3).
@@ -47,106 +38,11 @@ LANGUAGES = {
     "pt-PT": ("pt-PT", "Ines", "pt-PT"),
     "zh-CN": ("zh-CN", "Zhiyu", "cmn-CN"),
 }
-
-
-@dataclass(frozen=True)
-class Credentials:
-    key: str
-    secret: str
-    token: str | None = None
-    expires: float = float("inf")  # seconds since the epoch
-
-
-_held: Credentials | None = None
-
-
-async def credentials() -> Credentials:
-    """The task role's credentials on AWS, refreshed five minutes before they expire; else the environment's; else,
-    on a developer's machine, whatever the AWS command line signs in with."""
-    global _held
-    if _held and _held.expires - time.time() > 300:
-        return _held
-    env = os.environ
-    if env.get("AWS_ACCESS_KEY_ID") and env.get("AWS_SECRET_ACCESS_KEY"):
-        _held = Credentials(env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"], env.get("AWS_SESSION_TOKEN"))
-    elif relative := env.get("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"):
-        async with httpx2.AsyncClient(timeout=5) as local:  # the task's own credentials endpoint
-            found = (await local.get(f"http://169.254.170.2{relative}")).json()
-        expires = datetime.fromisoformat(found["Expiration"].replace("Z", "+00:00")).timestamp()
-        _held = Credentials(found["AccessKeyId"], found["SecretAccessKey"], found.get("Token"), expires)
-    else:
-        process = await asyncio.create_subprocess_exec(
-            "aws", "configure", "export-credentials", "--format", "process",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        )  # fmt: skip
-        out, _ = await process.communicate()
-        if process.returncode:
-            raise SpeechUnavailable("no AWS credentials")
-        found = json.loads(out)
-        when = found.get("Expiration")
-        expires = datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp() if when else float("inf")
-        _held = Credentials(found["AccessKeyId"], found["SecretAccessKey"], found.get("SessionToken"), expires)
-    return _held
-
-
-def _hmac(key: bytes, text: str) -> bytes:
-    return hmac.new(key, text.encode(), hashlib.sha256).digest()
-
-
-def _scope_key(secret: str, day: str, region: str, service: str) -> bytes:
-    key = _hmac(f"AWS4{secret}".encode(), day)
-    for part in (region, service, "aws4_request"):
-        key = _hmac(key, part)
-    return key
-
-
-def _canonical_query(params: dict[str, str]) -> str:
-    return "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, v in sorted(params.items()))
-
-
-def signed_headers(method: str, url: str, region: str, service: str, creds: Credentials, body: bytes, now: datetime):
-    """The headers that sign a request with Signature Version 4."""
-    parts = urlsplit(url)
-    stamp, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
-    payload = hashlib.sha256(body).hexdigest()
-    headers = {"host": parts.netloc, "x-amz-content-sha256": payload, "x-amz-date": stamp}
-    if creds.token:
-        headers["x-amz-security-token"] = creds.token
-    names = ";".join(sorted(headers))
-    canonical = "\n".join(
-        [method, parts.path or "/", parts.query, *(f"{k}:{headers[k]}" for k in sorted(headers)), "", names, payload]
-    )
-    scope = f"{day}/{region}/{service}/aws4_request"
-    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
-    signature = hmac.new(_scope_key(creds.secret, day, region, service), to_sign.encode(), hashlib.sha256).hexdigest()
-    authorization = f"AWS4-HMAC-SHA256 Credential={creds.key}/{scope}, SignedHeaders={names}, Signature={signature}"
-    return {**headers, "authorization": authorization}
-
-
-def presigned(url: str, params: dict[str, str], region: str, service: str, creds: Credentials, now: datetime) -> str:
-    """An address signed in its query string, good for five minutes: how a WebSocket is signed."""
-    parts = urlsplit(url)
-    stamp, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
-    scope = f"{day}/{region}/{service}/aws4_request"
-    query = {
-        **params,
-        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-        "X-Amz-Credential": f"{creds.key}/{scope}",
-        "X-Amz-Date": stamp,
-        "X-Amz-Expires": "300",
-        "X-Amz-SignedHeaders": "host",
-    }
-    if creds.token:
-        query["X-Amz-Security-Token"] = creds.token
-    canonical_query = _canonical_query(query)
-    empty = hashlib.sha256(b"").hexdigest()
-    canonical = "\n".join(["GET", parts.path, canonical_query, f"host:{parts.netloc}", "", "host", empty])
-    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
-    signature = hmac.new(_scope_key(creds.secret, day, region, service), to_sign.encode(), hashlib.sha256).hexdigest()
-    return f"{parts.scheme}://{parts.netloc}{parts.path}?{canonical_query}&X-Amz-Signature={signature}"
+LINK_SECONDS = 60  # how long a visitor's browser has to open the socket an address names
 
 
 # AWS's event-stream framing: a prelude (total and header lengths) and its CRC, the headers, the payload, a CRC.
+# The chat frames its audio the same way (web/widget/src/voice/eventstream.ts).
 
 
 def frame(headers: dict[str, str], payload: bytes) -> bytes:
@@ -182,45 +78,21 @@ AUDIO = {":content-type": "application/octet-stream", ":event-type": "AudioEvent
 
 
 class Transcribe:
-    """Hears a visitor as they speak, through Amazon Transcribe's streaming WebSocket."""
+    """Lets a visitor's browser speak to Amazon Transcribe's streaming WebSocket: the address fixes the language and
+    the audio's format, and carries a signature only this deployment's role can make."""
 
-    def __init__(self, region: str, endpoint: str | None = None):
+    def __init__(self, region: str):
         self.region = region
-        self.endpoint = endpoint or f"wss://transcribestreaming.{region}.amazonaws.com:8443"  # another for tests
+        self.origin = f"wss://transcribestreaming.{region}.amazonaws.com:8443"
 
-    async def listen(self, audio: AsyncIterator[bytes], language: str) -> AsyncIterator[str]:
-        code = LANGUAGES[language][0]
-        params = {"language-code": code, "media-encoding": "pcm", "sample-rate": "16000"}
-        host = f"{self.endpoint}/stream-transcription-websocket"
-        address = presigned(host, params, self.region, "transcribe", await credentials(), datetime.now(UTC))
+    async def link(self, language: str) -> str:
+        params = {"language-code": LANGUAGES[language][0], "media-encoding": "pcm", "sample-rate": "16000"}
         try:
-            async with connect(address, max_size=2**20, open_timeout=10) as socket:
-                sending = asyncio.create_task(self._send(socket, audio))
-                try:
-                    done: list[str] = []
-                    async for message in socket:
-                        headers, payload = unframe(message if isinstance(message, bytes) else message.encode())
-                        if headers.get(":message-type") == "exception":
-                            raise SpeechUnavailable(f"Transcribe: {headers.get(':exception-type')}")
-                        partial = ""
-                        for result in json.loads(payload).get("Transcript", {}).get("Results", []):
-                            words = (result.get("Alternatives") or [{}])[0].get("Transcript", "")
-                            if result.get("IsPartial"):
-                                partial = words
-                            else:
-                                done.append(words)
-                        yield " ".join([*done, partial]).strip()
-                    await sending
-                finally:
-                    sending.cancel()
-        except (OSError, WebSocketException, ValueError) as error:
-            raise SpeechUnavailable(f"Transcribe: {type(error).__name__}") from error
-
-    @staticmethod
-    async def _send(socket, audio: AsyncIterator[bytes]) -> None:
-        async for chunk in audio:
-            await socket.send(frame(AUDIO, chunk))
-        await socket.send(frame(AUDIO, b""))  # an empty audio event ends the stream; Transcribe then closes
+            creds = await credentials()
+        except NoCredentials as error:
+            raise SpeechUnavailable(str(error)) from error
+        address = f"{self.origin}/stream-transcription-websocket"
+        return presigned(address, params, self.region, "transcribe", creds, datetime.now(UTC), expires=LINK_SECONDS)
 
 
 class Polly:
@@ -237,7 +109,11 @@ class Polly:
              "TextType": "text", "VoiceId": voice}
         ).encode()  # fmt: skip
         url = f"{self.endpoint}/v1/speech"
-        headers = signed_headers("POST", url, self.region, "polly", await credentials(), body, datetime.now(UTC))
+        try:
+            creds = await credentials()
+        except NoCredentials as error:
+            raise SpeechUnavailable(str(error)) from error
+        headers = signed_headers("POST", url, self.region, "polly", creds, body, datetime.now(UTC))
         reply = await self.client.post(url, content=body, headers={**headers, "content-type": "application/json"})
         if reply.status_code != 200:
             raise SpeechUnavailable(f"Polly answered {reply.status_code}: {reply.text[:200]}")

@@ -23,10 +23,12 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    case,
     delete,
     func,
     insert,
     select,
+    text,
     true,
     tuple_,
     update,
@@ -35,7 +37,6 @@ from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ucp.connector import AgentFile
 from ucp.protocol import ApiError, Block, Conversation, FileBlock, Message, Pin, Project
 
 metadata = MetaData()
@@ -181,6 +182,8 @@ messages = Table(
     *_times(),
     UniqueConstraint("conversation_id", "seq"),
     UniqueConstraint("conversation_id", "client_message_id"),
+    # The answers being written now, which every instance counts for a tenant before starting another (0013).
+    Index("messages_in_progress", "conversation_id", postgresql_where=text("status = 'in_progress'")),
 )
 
 
@@ -204,7 +207,7 @@ feedback = Table(
 
 
 # Files visitors attached (M10, 0011), kept with their conversation. A question's blocks name the files sent with it.
-# shortcut: bytes in PostgreSQL, unscanned; S3 behind a malware scan before production (ucp.files).
+# Their bytes are in S3, scanned there before a row is written here (ucp.blobs, 0013).
 files = Table(
     "files",
     metadata,
@@ -213,9 +216,18 @@ files = Table(
     Column("name", Text, nullable=False),
     Column("content_type", Text, nullable=False),
     Column("size", Integer, nullable=False),
-    Column("data", LargeBinary, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Index("files_by_conversation", "conversation_id"),
+)
+
+# Counts every instance shares (0013): requests in a minute per key (ucp.sessions.Limiter) and an agent connection's
+# failures in a row (ucp.turns). One row a key; a minute's count starts again with the first request after it ends.
+counters = Table(
+    "counters",
+    metadata,
+    Column("key", Text, primary_key=True),
+    Column("count", Integer, nullable=False),
+    Column("started", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 
 # Answers a signed-in visitor pinned to find again (0010).
@@ -684,38 +696,92 @@ class Store:
             raise UnknownAttachment
         return [{"type": "file", **found[key]._mapping} for key in named]
 
-    async def add_file(
-        self, owner: Owner, conversation_id: str, name: str, content_type: str, data: bytes
-    ) -> FileBlock | None:
-        """Keeps a checked file in one of the owner's conversations. None if the conversation is not theirs."""
-        block = FileBlock(type="file", id=new_id("f"), name=name, size=len(data), content_type=content_type)
+    async def add_file(self, owner: Owner, conversation_id: str, block: FileBlock) -> bool:
+        """Records a checked, scanned file in one of the owner's conversations; its bytes are in S3. False if the
+        conversation is not theirs. Recording the same file again changes nothing."""
         mine = select(conversations.c.id).where(self._owned(owner) & (conversations.c.id == conversation_id))
-        values = {"id": block.id, "conversation_id": conversation_id, "name": name, "content_type": content_type}
+        values = {"conversation_id": conversation_id, **block.model_dump(exclude={"type"})}
         async with self.engine.begin() as db:
             if not (await db.execute(mine)).first():
-                return None
-            await db.execute(insert(files).values({**values, "size": len(data), "data": data}))
-        return block
+                return False
+            await db.execute(pg_insert(files).values(values).on_conflict_do_nothing())
+        return True
 
-    async def file(self, owner: Owner, conversation_id: str, file_id: str):
-        """One of the owner's files: (name, content_type, data), or None."""
+    async def file(self, owner: Owner, conversation_id: str, file_id: str) -> FileBlock | None:
+        """One of the owner's files, or None."""
         query = (
-            select(files.c.name, files.c.content_type, files.c.data)
+            select(files.c.id, files.c.name, files.c.size, files.c.content_type)
             .join(conversations, files.c.conversation_id == conversations.c.id)
             .where(self._owned(owner) & (conversations.c.id == conversation_id) & (files.c.id == file_id))
         )
         async with self.engine.connect() as db:
-            return (await db.execute(query)).first()
+            found = (await db.execute(query)).first()
+        return FileBlock(type="file", **found._mapping) if found else None
 
-    async def file_contents(self, conversation_id: str, file_ids: Sequence[str]) -> list[AgentFile]:
-        """The files a question was sent with, in the order named, for the agent. Read after start_turn checked them."""
-        named = list(dict.fromkeys(file_ids))
-        query = select(files.c.id, files.c.name, files.c.content_type, files.c.data).where(
-            (files.c.conversation_id == conversation_id) & files.c.id.in_(named)
+    async def files_sent(self, conversation_id: str, file_ids: Sequence[str]) -> list[FileBlock]:
+        """The files a question was sent with, in the order named. Read after start_turn checked them."""
+        async with self.engine.connect() as db:
+            return [FileBlock(**block) for block in await self._attached(db, conversation_id, file_ids)]
+
+    # Counts every instance shares (0013)
+
+    async def count(self, key: str, window: int = 60) -> tuple[int, int]:
+        """Adds one to the key's count for its current window of `window` seconds, which starts with the key's first
+        request. Returns the count and the seconds until the window ends."""
+        ended = counters.c.started <= func.now() - timedelta(seconds=window)
+        left = func.extract("epoch", counters.c.started + timedelta(seconds=window) - func.now())
+        adding = (
+            pg_insert(counters)
+            .values(key=key, count=1)
+            .on_conflict_do_update(
+                index_elements=["key"],
+                set_={
+                    "count": case((ended, 1), else_=counters.c.count + 1),
+                    "started": case((ended, func.now()), else_=counters.c.started),
+                },
+            )
+            .returning(counters.c.count, func.ceil(left))
+        )
+        async with self.engine.begin() as db:
+            if secrets.randbelow(500) == 0:  # now and then, forget the keys nobody has used for an hour
+                await db.execute(delete(counters).where(counters.c.started < func.now() - timedelta(hours=1)))
+            count, seconds = (await db.execute(adding)).one()
+        return count, max(1, int(seconds))
+
+    async def failures(self, key: str) -> tuple[int, float] | None:
+        """A key's failures in a row and the seconds since the last one, or None if it has none."""
+        age = func.extract("epoch", func.now() - counters.c.started)
+        async with self.engine.connect() as db:
+            found = (await db.execute(select(counters.c.count, age).where(counters.c.key == key))).first()
+        return (found[0], float(found[1])) if found else None
+
+    async def failed(self, key: str) -> None:
+        """One more failure in a row for the key, timed from now."""
+        adding = (
+            pg_insert(counters)
+            .values(key=key, count=1)
+            .on_conflict_do_update(index_elements=["key"], set_={"count": counters.c.count + 1, "started": func.now()})
+        )
+        async with self.engine.begin() as db:
+            await db.execute(adding)
+
+    async def recovered(self, key: str) -> None:
+        async with self.engine.begin() as db:
+            await db.execute(delete(counters).where(counters.c.key == key))
+
+    async def running_turns(self, tenant_id: str) -> int:
+        """Answers being written for the tenant now, on every instance; abandoned ones are left out."""
+        running = (
+            select(func.count())
+            .select_from(messages.join(conversations, messages.c.conversation_id == conversations.c.id))
+            .where(
+                (conversations.c.tenant_id == tenant_id)
+                & (messages.c.status == "in_progress")
+                & (messages.c.updated_at > func.now() - STALE)
+            )
         )
         async with self.engine.connect() as db:
-            found = {row.id: row for row in await db.execute(query)}
-        return [AgentFile(found[key].name, found[key].content_type, found[key].data) for key in named if key in found]
+            return (await db.execute(running)).scalar_one()
 
     async def finish(
         self,

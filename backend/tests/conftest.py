@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import threading
@@ -5,12 +6,13 @@ import time
 
 import pytest
 import uvicorn
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import create_async_engine
 
-import fakescan
+import fakes3
 from fakepf.app import create_app as fake_pf_app
-from ucp import migrate
-from ucp.store import Store
+from ucp import aws, migrate
+from ucp.store import Store, counters
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 PF_SETTINGS = ("PF_BASE_URL", "PF_TENANT", "PF_API_KEY", "PF_USERNAME", "PF_PASSWORD", "PF_WORKSPACE_ID", "PF_AGENT_ID")
@@ -70,6 +72,34 @@ def fake_pf():
 
 
 @pytest.fixture(scope="session")
-def fake_scanner():
-    """The stand-in for ClamAV (fakescan.py) on a free port, as host:port."""
-    return f"127.0.0.1:{fakescan.start()}"
+def _bucket():
+    return fakes3.start()
+
+
+@pytest.fixture
+def fake_bucket(_bucket):
+    """The stand-in for the bucket attached files are kept and scanned in (fakes3.py). Its scan answers at once
+    unless a test says otherwise."""
+    _bucket.delay, _bucket.verdicts = 0.0, {}
+    return _bucket
+
+
+@pytest.fixture(autouse=True)
+def aws_keys(monkeypatch):
+    """Made-up AWS credentials, so that nothing signs with a developer's own or asks the AWS command line."""
+    monkeypatch.setattr(aws, "_held", aws.Credentials("AKIDTESTONLY", "not-a-real-secret", "a-session-token"))
+
+
+@pytest.fixture(autouse=True)
+def fresh_counts(request):
+    """The counts every instance shares start from nothing in each test, as each gateway's own once did."""
+    if "database_url" not in request.fixturenames:
+        return
+
+    async def clear(url: str) -> None:
+        engine = create_async_engine(url)
+        async with engine.begin() as db:
+            await db.execute(delete(counters))
+        await engine.dispose()
+
+    asyncio.run(clear(request.getfixturevalue("database_url")))

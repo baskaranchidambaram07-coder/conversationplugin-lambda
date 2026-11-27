@@ -3,12 +3,14 @@
 import asyncio
 import secrets
 import time
+from datetime import timedelta
 from typing import Annotated
 
 import jwt
 import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
+from sqlalchemy import func, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.test_public import document
@@ -17,7 +19,7 @@ from ucp.gateway.app import create_app
 from ucp.gateway.pipeline import Problem
 from ucp.sessions import Keys, Limiter, Session
 from ucp.settings import Settings
-from ucp.store import Store
+from ucp.store import Store, counters
 from ucp.widgets import seed
 
 IDENTITY = {"provider": "college-portal", "issuer": "https://portal.example.ac.uk", "secret": "portal"}
@@ -157,17 +159,29 @@ def test_weak_or_malformed_keys_stop_the_gateway_from_starting(keys):
         Keys(keys)
 
 
-def test_the_limiter_counts_a_rolling_minute_per_key():
-    limiter = Limiter()
-    for _ in range(3):
-        limiter.check("a", 3)
-    limiter.check("b", 3)
+@pytest.mark.anyio
+async def test_the_limiter_counts_a_minute_per_key_and_every_instance_counts_together(store):
+    one, other = Limiter(store), Limiter(store)  # two gateways on the one database
+    for limiter in (one, other, one):
+        await limiter.check("a", 3)
+    await other.check("b", 3)
 
     with pytest.raises(Problem) as refused:
-        limiter.check("a", 3)
+        await other.check("a", 3)
     assert refused.value.code == "rate_limited" and 0 < refused.value.retry_after <= 60
-    limiter.hits["a"] = type(limiter.hits["a"])(t - 61 for t in limiter.hits["a"])
-    limiter.check("a", 3)
+
+    async with store.engine.begin() as db:  # the minute passes
+        earlier = {"started": func.now() - timedelta(seconds=61)}
+        await db.execute(update(counters).where(counters.c.key == "a").values(earlier))
+    await one.check("a", 3)
+    with pytest.raises(Problem):
+        for _ in range(3):
+            await one.check("a", 3)
+
+    with pytest.raises(Problem) as soon:  # a shorter window, for the voice's listeners
+        for _ in range(2):
+            await one.check("c", 1, 10)
+    assert 0 < soon.value.retry_after <= 10
 
 
 def gateway(database_url, **settings) -> TestClient:

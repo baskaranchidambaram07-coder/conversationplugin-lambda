@@ -40,7 +40,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
-import fakescan
+import fakes3
+import faketranscribe
 from tests.fakeidp import FakeProvider
 from ucp import migrate
 from ucp.admin.app import create_app as admin_api
@@ -199,7 +200,10 @@ def main() -> None:
     migrate.upgrade(url)
     asyncio.run(_publish(url))
     pf = None if staging else _start_fake_pf()
-    scanner = fakescan.start(8310)  # the stand-in for ClamAV, which finds the EICAR test file
+    bucket = fakes3.start(8310)  # the stand-in for the files' bucket and its scan, which finds the EICAR test file
+    if os.environ.get("UCP_SPEECH") != "aws":  # nothing here signs with a developer's own AWS credentials
+        os.environ.update(AWS_ACCESS_KEY_ID="local", AWS_SECRET_ACCESS_KEY="local")  # noqa: S106 not a secret
+        os.environ.pop("AWS_SESSION_TOKEN", None)
     settings = Settings(
         database_url=url,
         web_dir=ROOT / "web",
@@ -208,9 +212,10 @@ def main() -> None:
         host_secrets=json.dumps(_widgets_file()["test_host_secrets"]),
         signed_in_seconds=int(os.environ.get("UCP_SIGNED_IN_SECONDS", "900")),
         secrets_key=new_key(),  # the admin API seals tenants' secrets with it, the gateway opens them
-        clamd_address=f"127.0.0.1:{scanner}",
+        files_bucket="ucp-local",
+        files_endpoint=bucket.endpoint,
         speech=os.environ.get("UCP_SPEECH", "none"),  # type: ignore[arg-type]  # the gateway checks it
-        speech_region=os.environ.get("UCP_SPEECH_REGION", "us-east-1"),
+        listen_endpoint=faketranscribe.start(8320),  # the stand-in for the speech service's socket, for fake speech
     )
     _start_control_plane(url, settings)
     try:

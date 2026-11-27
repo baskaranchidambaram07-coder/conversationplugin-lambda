@@ -1,0 +1,5 @@
+{
+  "url": "wss://speech.example/stream",
+  "expires_in": 60,
+  "key": "never"
+}

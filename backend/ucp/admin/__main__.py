@@ -14,8 +14,7 @@ import getpass
 import os
 import sys
 
-from sqlalchemy.ext.asyncio import create_async_engine
-
+from ucp import database
 from ucp.admin.records import Records
 from ucp.gateway.pipeline import Problem
 
@@ -31,7 +30,7 @@ async def main(argv: list[str]) -> str:
     issuer = os.environ.get("UCP_ADMIN_ISSUER")
     if not issuer:
         raise SystemExit("set UCP_ADMIN_ISSUER to the identity provider administrators sign in with")
-    engine = create_async_engine(os.environ["UCP_DATABASE_URL"])
+    engine = database.engine(os.environ["UCP_DATABASE_URL"])
     try:
         await Records(engine).add_administrator(issuer, args.subject, "platform", None, args.label, args.by)
     except Problem as error:

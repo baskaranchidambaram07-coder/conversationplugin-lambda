@@ -2,9 +2,11 @@
 the platform (Secrets Manager on AWS) and never written to a file in the image."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+
+from ucp import aws
 
 
 @dataclass(frozen=True)
@@ -32,11 +34,16 @@ class Settings:
     admin_user_claim: str = "sub"
     admin_origins: str | None = None  # comma-separated
     gateway_origin: str | None = None  # the chat's public address, for the console's install snippets and checker
-    clamd_address: str | None = None  # host:port of the ClamAV every attachment passes (ucp.scan); none: all refused
+    region: str = field(default_factory=aws.region)  # the deployment's own: its files' and its speech's
+    # Attached files (ucp.blobs): the S3 bucket they are kept and scanned in; with none, attachments are refused.
+    # The endpoint is a stand-in for S3 (backend/fakes3.py), for tests and a developer's machine.
+    files_bucket: str | None = None
+    files_endpoint: str | None = None
     # Voice (M11): the speech service behind ucp.speech. "none" leaves listening and speaking to the browser's own
-    # engines; "fake" is for tests; "aws" is Transcribe and Polly in speech_region (the deployment's own region).
+    # engines; "aws" is Transcribe and Polly in the region; "fake" is for tests, and listens at listen_endpoint
+    # (backend/faketranscribe.py).
     speech: Literal["none", "fake", "aws"] = "none"
-    speech_region: str = "us-east-1"
+    listen_endpoint: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -57,7 +64,8 @@ class Settings:
             admin_user_claim=os.environ.get("UCP_ADMIN_USER_CLAIM", "sub"),
             admin_origins=os.environ.get("UCP_ADMIN_ORIGINS"),
             gateway_origin=os.environ.get("UCP_GATEWAY_ORIGIN"),
-            clamd_address=os.environ.get("UCP_CLAMD_ADDRESS"),
+            files_bucket=os.environ.get("UCP_FILES_BUCKET"),
+            files_endpoint=os.environ.get("UCP_FILES_ENDPOINT"),
             speech=os.environ.get("UCP_SPEECH", "none"),  # type: ignore[arg-type]  # checked when the gateway starts
-            speech_region=os.environ.get("UCP_SPEECH_REGION", "us-east-1"),
+            listen_endpoint=os.environ.get("UCP_LISTEN_ENDPOINT"),
         )

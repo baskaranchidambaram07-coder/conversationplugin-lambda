@@ -640,10 +640,10 @@
         }
       }
     },
-    "/v1/conversations/{conversation_id}/files": {
+    "/v1/conversations/{conversation_id}/uploads": {
       "post": {
-        "summary": "Attach a file (doc, docx, pdf, jpg, jpeg or png, at most 10 MB) as the body, named in `name`; send its ID with the question",
-        "operationId": "upload_v1_conversations__conversation_id__files_post",
+        "summary": "Ask to attach a file (doc, docx, pdf, jpg, jpeg or png, at most 10 MB); the reply says where its bytes go",
+        "operationId": "start_upload_v1_conversations__conversation_id__uploads_post",
         "parameters": [
           {
             "name": "conversation_id",
@@ -656,19 +656,70 @@
               "title": "Conversation Id"
             },
             "description": "Our opaque ID. Never a PF ID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
           },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Client Error"
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/files": {
+      "post": {
+        "summary": "Keep an uploaded file once its bytes match its name and the scan has passed it; send its ID with the question. Safe to ask again while the scan has no verdict.",
+        "operationId": "keep_file_v1_conversations__conversation_id__files_post",
+        "parameters": [
           {
-            "name": "name",
-            "in": "query",
+            "name": "conversation_id",
+            "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 255,
-              "title": "Name"
-            }
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "description": "Our opaque ID. Never a PF ID.",
+              "title": "Conversation Id"
+            },
+            "description": "Our opaque ID. Never a PF ID."
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -689,16 +740,6 @@
               }
             },
             "description": "Client Error"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/pdf": {},
-            "image/png": {},
-            "image/jpeg": {},
-            "application/msword": {},
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
           }
         }
       }
@@ -1013,6 +1054,44 @@
         }
       }
     },
+    "/v1/voice/listen": {
+      "post": {
+        "summary": "A WebSocket address at the speech service, good for one utterance: the browser sends its audio there",
+        "operationId": "listen_v1_voice_listen_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenLink"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Healthz",
@@ -1296,7 +1375,28 @@
           "content_type"
         ],
         "title": "FileBlock",
-        "description": "A file the visitor attached to a question (M10), downloaded from\nGET /v1/conversations/{id}/files/{file id}. Also the reply to an upload."
+        "description": "A file the visitor attached to a question (M10), downloaded from\nGET /v1/conversations/{id}/files/{file id}. Also the reply when an uploaded file is kept."
+      },
+      "FileRequest": {
+        "properties": {
+          "upload": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "upload",
+          "name"
+        ],
+        "title": "FileRequest",
+        "description": "Body of POST /v1/conversations/{id}/files: keep an uploaded file. While its scan has no verdict the reply is\n`assistant_unavailable` with `retry_after`; asking again is safe."
       },
       "Filing": {
         "properties": {
@@ -1336,6 +1436,44 @@
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]{1,64}$",
         "description": "Our opaque ID. Never a PF ID."
+      },
+      "ListenLink": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expires In",
+            "description": "Seconds in which the socket must be opened."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "ListenLink",
+        "description": "A WebSocket address at the speech service, for one utterance. The browser sends 16 kHz, 16-bit, mono\nlittle-endian PCM there in AWS's event-stream frames and reads what was heard from the events it sends back."
+      },
+      "ListenRequest": {
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/VoiceLanguage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "title": "ListenRequest",
+        "description": "Body of POST /v1/voice/listen: the visitor is about to speak, in this language."
       },
       "MarkdownBlock": {
         "properties": {
@@ -1742,6 +1880,59 @@
         ],
         "title": "UnknownBlock",
         "description": "A block type this version does not know, sent by a newer gateway. Shown as its `text`, if it has one."
+      },
+      "Upload": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expires In",
+            "description": "Seconds the address is good for."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "expires_in"
+        ],
+        "title": "Upload",
+        "description": "Where the file's bytes go: one PUT to `url` with the file as the body, of exactly the size given. Then its\n`id` is sent to POST /v1/conversations/{id}/files, which keeps it once it has been scanned."
+      },
+      "UploadRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "size": {
+            "type": "integer",
+            "maximum": 10485760.0,
+            "minimum": 1.0,
+            "title": "Size",
+            "description": "Bytes: at most 10 MB."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "size"
+        ],
+        "title": "UploadRequest",
+        "description": "Body of POST /v1/conversations/{id}/uploads: a file the visitor wants to attach (M10): doc, docx, pdf, jpg,\njpeg or png."
       },
       "ValidationError": {
         "properties": {

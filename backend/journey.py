@@ -7,8 +7,10 @@ Prints each step; exits non-zero, naming the step, at the first thing wrong. It 
 real agent it costs one answer.
 """
 
+import hashlib
 import secrets
 import sys
+import time
 
 import httpx2
 
@@ -23,6 +25,34 @@ def step(name: str, ok: bool) -> None:
         sys.exit(1)
 
 
+def hashed(request: httpx2.Request) -> None:
+    """Names a body's SHA-256, as CloudFront needs to sign a request on its way to a function (docs/lambda-plan.md,
+    L2). The chat and the console do the same."""
+    if body := request.read():
+        request.headers["x-amz-content-sha256"] = hashlib.sha256(body).hexdigest()
+
+
+def client(base_url: str, read: float = 120) -> httpx2.Client:
+    hooks = {"request": [hashed]}
+    return httpx2.Client(base_url=base_url, timeout=httpx2.Timeout(10, read=read), event_hooks=hooks)
+
+
+def attach(http: httpx2.Client, auth: dict, conversation_id: str, name: str, data: bytes, wait: float = 300):
+    """Attaches a file as the chat does: asks where to send it, sends it there, and has it kept, coming back for as
+    long as the scan has no verdict. Returns the last reply."""
+    at = f"/v1/conversations/{conversation_id}"
+    asked = http.post(f"{at}/uploads", json={"name": name, "size": len(data)}, headers=auth)
+    if asked.status_code != 201:
+        return asked
+    httpx2.put(asked.json()["url"], content=data, timeout=60).raise_for_status()
+    deadline = time.monotonic() + wait
+    while True:
+        kept = http.post(f"{at}/files", json={"upload": asked.json()["id"], "name": name}, headers=auth)
+        if kept.status_code != 503 or not kept.json().get("retryable") or time.monotonic() > deadline:
+            return kept
+        time.sleep(kept.json().get("retry_after") or 3)
+
+
 def ask(http: httpx2.Client, path: str, key: str, auth: dict) -> list:
     body = {"text": "Hello from the API journey", "client_message_id": key}
     with http.stream("POST", path, json=body, headers={**auth, "accept": "text/event-stream"}) as reply:
@@ -31,7 +61,7 @@ def ask(http: httpx2.Client, path: str, key: str, auth: dict) -> list:
 
 
 def main(base_url: str, widget_id: str) -> None:
-    with httpx2.Client(base_url=base_url, timeout=httpx2.Timeout(10, read=120)) as http:
+    with client(base_url) as http:
         config = WidgetConfig.model_validate_json(http.get(f"/v1/widgets/{widget_id}/config").content)
         step("the widget's public settings are in the message format", config.widget_id == widget_id)
 

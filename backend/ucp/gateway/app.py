@@ -2,14 +2,14 @@
 
 import asyncio
 import json
-from collections import Counter
 from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx2
 from fastapi import FastAPI, Request
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from ucp import database
+from ucp.blobs import Blobs
 from ucp.gateway import api, pipeline, public, voice
 from ucp.gateway.pipeline import Problem
 from ucp.identity import ProviderKeys
@@ -34,11 +34,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with AsyncExitStack() as stack:
             if settings.database_url:
                 # A steady pool: a connection opened under a burst and closed after costs PostgreSQL a new process.
-                engine = create_async_engine(
+                engine = database.engine(
                     settings.database_url, pool_size=30, max_overflow=20, pool_pre_ping=True, pool_recycle=1800
                 )
                 stack.push_async_callback(engine.dispose)
                 app.state.store = Store(engine)
+                app.state.limiter = Limiter(app.state.store)
                 app.state.widgets = Widgets(app.state.store)
                 app.state.turns = Turns(app.state.store)
                 if settings.secrets_key:  # secrets set through the admin API (M8), opened only here
@@ -51,7 +52,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.connectors = {name: PfConnector(PfProfile(**value), client) for name, value in profiles.items()}
             app.state.provider_keys = ProviderKeys(client)
             app.state.client = client
-            app.state.listener, app.state.speaker = speech_service(settings.speech, settings.speech_region, client)
+            app.state.listener, app.state.speaker = speech_service(
+                settings.speech, settings.region, client, settings.listen_endpoint
+            )
+            if settings.files_bucket:
+                app.state.blobs = Blobs(settings.files_bucket, settings.region, client, settings.files_endpoint)
+            # Where the chat's browser goes besides here, for its page's content policy (ucp.gateway.public).
+            app.state.reached = [
+                origin for origin in (app.state.blobs and app.state.blobs.origin, app.state.listener.origin) if origin
+            ]
             yield
             # Answers still being written finish and are stored before the connections they need close.
             running = getattr(app.state, "turns", None) and app.state.turns.tasks
@@ -70,7 +79,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     pipeline.install(app)
     app.state.keys = Keys(settings.session_keys) if settings.session_keys else None
-    app.state.limiter = Limiter()
+    app.state.limiter = None  # counts in the database, so there is none without one
+    app.state.blobs = None  # attached files' bucket; without one, attachments are refused
+    app.state.reached = []
     app.state.sealed = None
     app.state.tenant_connectors = {}
     app.state.host_secrets = {
@@ -79,12 +90,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.signed_in_seconds = settings.signed_in_seconds
     app.state.public_origin = settings.public_origin
     app.state.visitor_address_header = settings.visitor_address_header
-    app.state.scanner = settings.clamd_address
-    app.state.listening = Counter()  # voice sockets open, per tenant
     app.include_router(public.router)
     app.include_router(api.router)
     app.include_router(voice.router)
-    app.include_router(voice.sockets)
     if settings.web_dir:
         app.include_router(public.files(settings.web_dir))
 

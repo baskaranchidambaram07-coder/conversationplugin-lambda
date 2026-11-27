@@ -21,7 +21,7 @@ import pytest
 
 from devstack import staging_profile
 from fakepf.app import FINAL, RECORDED, REF_REFUSED, TEMPLATES
-from fakescan import word_document
+from fakes3 import word_document
 from ucp.connector import Accepted, AgentFile, Final, Text
 from ucp.pf import API, PfConnector, PfProfile
 

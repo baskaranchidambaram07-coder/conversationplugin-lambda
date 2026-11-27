@@ -20,7 +20,7 @@ import httpx2
 import jwt
 
 import journey
-from fakescan import infected_word_document, word_document
+from fakes3 import infected_word_document, word_document
 from journey import step
 from ucp.protocol import ADAPTERS, Conversation, Session
 
@@ -82,24 +82,17 @@ def signed_in_turn(http: httpx2.Client, widget_id: str) -> None:
 
 
 def files_turn(http: httpx2.Client, widget_id: str) -> None:
-    """On a widget that takes attachments: the scanner beside the gateway refuses the test virus, and a clean document
+    """On a widget that takes attachments: the scan in the bucket refuses the test virus, and a clean document
     reaches the agent, which reads it."""
     if not http.get(f"/v1/widgets/{widget_id}/config").json().get("attachments_enabled"):
-        print("  (the widget takes no attachments: the scanner was not checked)")
+        print("  (the widget takes no attachments: the scan was not checked)")
         return
     start = http.post("/v1/sessions", json={"widget_id": widget_id, "host_token": None})
     auth = {"authorization": f"Bearer {Session.model_validate_json(start.content).token}"}
     conversation = Conversation.model_validate_json(http.post("/v1/conversations", headers=auth).content)
-    url = f"/v1/conversations/{conversation.id}/files"
-
-    def upload(data: bytes) -> httpx2.Response:
-        return http.post(url, params={"name": "smoke.docx"}, content=data, headers=auth)
-
-    deadline = time.monotonic() + 300
-    while (refused := upload(infected_word_document())).status_code == 503 and time.monotonic() < deadline:
-        time.sleep(10)  # after a release the scanner loads its signatures for a minute or two; uploads wait for it
-    step("the scanner refuses the test virus hidden in a Word document", refused.status_code == 422)
-    kept = upload(word_document("The smoke word is HELIOTROPE."))
+    refused = journey.attach(http, auth, conversation.id, "smoke.docx", infected_word_document())
+    step("the scan refuses the test virus hidden in a Word document", refused.status_code == 422)
+    kept = journey.attach(http, auth, conversation.id, "smoke.docx", word_document("The smoke word is HELIOTROPE."))
     step("a clean document is scanned and kept", kept.status_code == 201)
     body = {
         "text": "What is the smoke word in the attached document? Reply with it alone.",
@@ -118,7 +111,7 @@ def files_turn(http: httpx2.Client, widget_id: str) -> None:
 
 
 def main(base_url: str, widget_id: str) -> None:
-    with httpx2.Client(base_url=base_url, timeout=httpx2.Timeout(10, read=240)) as http:
+    with journey.client(base_url, read=240) as http:
         step("the gateway is up", http.get("/healthz").status_code == 200)
         step("the gateway reaches its database", http.get("/readyz").status_code == 200)
         step("the loader is served", http.get("/loader.js").status_code == 200)

@@ -7,9 +7,7 @@ session began on, and how the visitor signed in. Keys rotate by ID: the first ke
 
 import secrets
 import time
-from collections import deque
 from dataclasses import dataclass
-from math import ceil
 from typing import Literal
 
 import jwt
@@ -74,21 +72,14 @@ def anonymous_user() -> str:
 
 
 class Limiter:
-    """Counts requests per key over the last minute, in this process (D11: no shared store in the first release;
-    the web application firewall limits at the edge). Over the limit, the caller is told when to try again."""
+    """Counts requests per key over a minute, in the database, so that every instance counts together
+    (docs/lambda-plan.md, L5). The minute starts with the key's first request. Over the limit, the caller is told
+    when to try again."""
 
-    MAX_KEYS = 100_000
+    def __init__(self, store):
+        self.store = store
 
-    def __init__(self):
-        self.hits: dict[str, deque[float]] = {}
-
-    def check(self, key: str, per_minute: int) -> None:
-        now = time.monotonic()
-        if len(self.hits) > self.MAX_KEYS:  # forget everyone idle for a minute, so memory stays bounded
-            self.hits = {k: v for k, v in self.hits.items() if v and now - v[-1] < 60}
-        hits = self.hits.setdefault(key, deque())
-        while hits and now - hits[0] >= 60:
-            hits.popleft()
-        if len(hits) >= per_minute:
-            raise Problem("rate_limited", retryable=True, retry_after=max(1, ceil(60 - (now - hits[0]))))
-        hits.append(now)
+    async def check(self, key: str, limit: int, seconds: int = 60) -> None:
+        count, left = await self.store.count(key, seconds)
+        if count > limit:
+            raise Problem("rate_limited", retryable=True, retry_after=left)

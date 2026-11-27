@@ -1,6 +1,7 @@
 """What anyone may fetch without a session (M4-T3): a widget's display settings, the chat page, and the loader and
 chat files. One origin serves them all, so a customer's content policy needs only that origin."""
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated
 
@@ -17,12 +18,14 @@ router = APIRouter()
 ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 
 
-def chat_policy(widget: Widget) -> str:
-    """The chat needs only its own origin, plus the host of the widget's logo. Only the widget's allowed sites may
-    frame it; the browser refuses to show it anywhere else (threat model T3)."""
+def chat_policy(widget: Widget, reached: Iterable[str] = ()) -> str:
+    """The chat needs only its own origin, plus the host of the widget's logo and the two places its browser
+    reaches directly: the bucket a file is uploaded to and the speech service's socket (`reached`). Only the
+    widget's allowed sites may frame it; the browser refuses to show it anywhere else (threat model T3)."""
     images = " ".join(filter(None, ["'self'", "blob:", widget.logo_origin]))  # blob: a picture the visitor attached
+    connect = " ".join(["'self'", *reached])
     return (
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; "
+        f"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src {connect}; "
         f"img-src {images}; base-uri 'none'; form-action 'none'; "
         f"frame-ancestors {' '.join(widget.document.allowed_domains)}"
     )
@@ -80,7 +83,8 @@ def files(web_dir: Path) -> APIRouter:
         widget = await widgets_of(request).get(widget_id)
         if not widget:
             raise Problem("not_found")
-        headers = {"content-security-policy": chat_policy(widget), "cache-control": "no-cache"}
+        policy = chat_policy(widget, request.app.state.reached)
+        headers = {"content-security-policy": policy, "cache-control": "no-cache"}
         # The colour scheme is on the page itself, so its first paint is already in it (a checked literal, never text).
         page = chat.replace(b"<html", f'<html data-scheme="{widget.config.color_scheme}"'.encode(), 1)
         return Response(page, media_type="text/html; charset=utf-8", headers=headers)

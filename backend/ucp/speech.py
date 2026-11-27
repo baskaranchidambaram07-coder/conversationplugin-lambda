@@ -1,7 +1,8 @@
 """Speech (M11): the two interfaces between the gateway and a speech service, kept separate (M11-T1), and how an
 answer is read aloud.
 
-A `Listener` turns a visitor's audio into text as they speak. A `Speaker` turns a piece of an answer into audio.
+A `Listener` gives a visitor's browser somewhere to speak: an address at a speech service that turns their audio
+into text as they speak. A `Speaker` turns a piece of an answer into audio.
 `Reading` turns an answer's Markdown, as it streams, into the pieces a speaker reads. PF itself has no speech: speech
 happens before the question reaches it and after its answer leaves it (docs/voice.md).
 """
@@ -25,9 +26,12 @@ class SpeechUnavailable(Exception):
 
 
 class Listener(Protocol):
-    def listen(self, audio: AsyncIterator[bytes], language: str) -> AsyncIterator[str]:
-        """Everything heard so far, each time it grows. Ends when the audio ends; the last text is the final one.
-        Raises SpeechUnavailable if the service cannot listen."""
+    origin: str | None  # where the chat's sockets go, for its page's content policy; None when nothing listens
+
+    async def link(self, language: str) -> str:
+        """A WebSocket address that hears one utterance in that language: the chat sends 16 kHz PCM in event-stream
+        frames and reads the words back from transcript events (docs/lambda-plan.md, 3.2). Raises SpeechUnavailable
+        if no address can be made."""
         ...
 
 
@@ -41,9 +45,10 @@ class Speaker(Protocol):
 class NoSpeech:
     """No speech service: the chat listens and speaks with the browser's own engines, where it may."""
 
-    async def listen(self, audio: AsyncIterator[bytes], language: str) -> AsyncIterator[str]:
+    origin = None
+
+    async def link(self, language: str) -> str:
         raise SpeechUnavailable("no speech service is set up")
-        yield ""  # pragma: no cover - makes this an async generator
 
     async def speak(self, text: str, language: str) -> bytes | None:
         return None
@@ -77,7 +82,17 @@ def silence(seconds: float) -> bytes:
 
 class FakeSpeech:
     """For tests and the browser journeys: hears a fixed question in any voiced audio, a word for every 0.3 s of it,
-    and speaks silence as long as the text would take to say."""
+    and speaks silence as long as the text would take to say. The hearing happens in the stand-in for the speech
+    service's socket (backend/faketranscribe.py), at `endpoint`."""
+
+    def __init__(self, endpoint: str | None = None):
+        self.origin = endpoint.rstrip("/") if endpoint else None
+
+    async def link(self, language: str) -> str:
+        if not self.origin:
+            raise SpeechUnavailable("no stand-in for the speech service is listening")
+        asked = f"language-code={language}&media-encoding=pcm&sample-rate=16000"
+        return f"{self.origin}/stream-transcription-websocket?{asked}"
 
     async def listen(self, audio: AsyncIterator[bytes], language: str) -> AsyncIterator[str]:
         words = PHRASES.get(language, PHRASES.get(language.split("-")[0], PHRASES["en"])).split()
@@ -96,10 +111,13 @@ class FakeSpeech:
         return silence(min(4.0, 0.05 * len(text)))
 
 
-def speech_service(kind: Literal["none", "fake", "aws"], region: str = "", client=None) -> tuple[Listener, Speaker]:
+def speech_service(
+    kind: Literal["none", "fake", "aws"], region: str = "", client=None, listen_endpoint: str | None = None
+) -> tuple[Listener, Speaker]:
     """The listener and speaker the gateway uses, from UCP_SPEECH."""
     if kind == "fake":
-        return FakeSpeech(), FakeSpeech()
+        fake = FakeSpeech(listen_endpoint)
+        return fake, fake
     if kind == "aws":
         from ucp.aws_speech import Polly, Transcribe
 

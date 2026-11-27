@@ -20,8 +20,11 @@ export type Protocol =
   | Pin
   | PinPage
   | VoiceConsent
-  | VoiceRequest
-  | VoiceReply;
+  | UploadRequest
+  | Upload
+  | FileRequest
+  | ListenRequest
+  | ListenLink;
 export type Block = TextBlock | MarkdownBlock | FileBlock | UnknownBlock;
 /**
  * Our opaque ID. Never a PF ID.
@@ -62,8 +65,6 @@ export type VoiceLanguage =
   | "pt-BR"
   | "pt-PT"
   | "zh-CN";
-export type VoiceRequest = VoiceStart | VoiceStop;
-export type VoiceReply = VoiceHeard | VoiceFailed;
 
 /**
  * Plain text, shown exactly as written and never interpreted. Used for what the user typed.
@@ -81,7 +82,7 @@ export interface MarkdownBlock {
 }
 /**
  * A file the visitor attached to a question (M10), downloaded from
- * GET /v1/conversations/{id}/files/{file id}. Also the reply to an upload.
+ * GET /v1/conversations/{id}/files/{file id}. Also the reply when an uploaded file is kept.
  */
 export interface FileBlock {
   type: "file";
@@ -449,34 +450,50 @@ export interface VoiceConsent {
   engine: "service" | "browser" | "device";
 }
 /**
- * The first message on the voice socket, GET /v1/voice. Binary frames of audio follow: 16 kHz, 16-bit, mono
- * little-endian PCM, at most 6,400 bytes each.
+ * Body of POST /v1/conversations/{id}/uploads: a file the visitor wants to attach (M10): doc, docx, pdf, jpg,
+ * jpeg or png.
  */
-export interface VoiceStart {
-  type: "start";
+export interface UploadRequest {
+  name: string;
   /**
-   * The session token, sent here rather than in the address so it stays out of logs.
+   * Bytes: at most 10 MB.
    */
-  token: string;
+  size: number;
+}
+/**
+ * Where the file's bytes go: one PUT to `url` with the file as the body, of exactly the size given. Then its
+ * `id` is sent to POST /v1/conversations/{id}/files, which keeps it once it has been scanned.
+ */
+export interface Upload {
+  id: Id;
+  url: string;
+  /**
+   * Seconds the address is good for.
+   */
+  expires_in: number;
+}
+/**
+ * Body of POST /v1/conversations/{id}/files: keep an uploaded file. While its scan has no verdict the reply is
+ * `assistant_unavailable` with `retry_after`; asking again is safe.
+ */
+export interface FileRequest {
+  upload: Id;
+  name: string;
+}
+/**
+ * Body of POST /v1/voice/listen: the visitor is about to speak, in this language.
+ */
+export interface ListenRequest {
   language: VoiceLanguage;
 }
 /**
- * The visitor stopped speaking: the gateway sends the final text and closes the socket.
+ * A WebSocket address at the speech service, for one utterance. The browser sends 16 kHz, 16-bit, mono
+ * little-endian PCM there in AWS's event-stream frames and reads what was heard from the events it sends back.
  */
-export interface VoiceStop {
-  type: "stop";
-}
-/**
- * Everything heard so far, which replaces the last `partial`. `final` is the last message before closing.
- */
-export interface VoiceHeard {
-  type: "partial" | "final";
-  text: string;
-}
-/**
- * The socket could not carry on; it closes after this.
- */
-export interface VoiceFailed {
-  type: "error";
-  error: ApiError;
+export interface ListenLink {
+  url: string;
+  /**
+   * Seconds in which the socket must be opened.
+   */
+  expires_in: number;
 }

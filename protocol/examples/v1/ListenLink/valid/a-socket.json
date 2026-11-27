@@ -1,0 +1,4 @@
+{
+  "url": "wss://speech.example:8443/stream-transcription-websocket?language-code=hi-IN",
+  "expires_in": 60
+}

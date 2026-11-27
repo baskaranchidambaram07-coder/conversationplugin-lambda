@@ -42,7 +42,7 @@ class MarkdownBlock(_Model):
 
 class FileBlock(_Model):
     """A file the visitor attached to a question (M10), downloaded from
-    GET /v1/conversations/{id}/files/{file id}. Also the reply to an upload."""
+    GET /v1/conversations/{id}/files/{file id}. Also the reply when an uploaded file is kept."""
 
     type: Literal["file"]
     id: Id
@@ -55,6 +55,31 @@ class FileBlock(_Model):
         "application/msword",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ]
+
+
+class UploadRequest(_Model):
+    """Body of POST /v1/conversations/{id}/uploads: a file the visitor wants to attach (M10): doc, docx, pdf, jpg,
+    jpeg or png."""
+
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    size: Annotated[int, Field(ge=1, le=10 * 1024 * 1024)] = Field(description="Bytes: at most 10 MB.")
+
+
+class Upload(_Model):
+    """Where the file's bytes go: one PUT to `url` with the file as the body, of exactly the size given. Then its
+    `id` is sent to POST /v1/conversations/{id}/files, which keeps it once it has been scanned."""
+
+    id: Id
+    url: Annotated[str, Field(min_length=1, max_length=4096)]
+    expires_in: Annotated[int, Field(ge=1)] = Field(description="Seconds the address is good for.")
+
+
+class FileRequest(_Model):
+    """Body of POST /v1/conversations/{id}/files: keep an uploaded file. While its scan has no verdict the reply is
+    `assistant_unavailable` with `retry_after`; asking again is safe."""
+
+    upload: Id
+    name: Annotated[str, Field(min_length=1, max_length=255)]
 
 
 KNOWN_BLOCK_TYPES = ("text", "markdown", "file")
@@ -295,41 +320,18 @@ class VoiceConsent(_Model):
     )
 
 
-class VoiceStart(_Model):
-    """The first message on the voice socket, GET /v1/voice. Binary frames of audio follow: 16 kHz, 16-bit, mono
-    little-endian PCM, at most 6,400 bytes each."""
+class ListenRequest(_Model):
+    """Body of POST /v1/voice/listen: the visitor is about to speak, in this language."""
 
-    type: Literal["start"]
-    token: Annotated[str, Field(min_length=1, max_length=4096)] = Field(
-        description="The session token, sent here rather than in the address so it stays out of logs."
-    )
     language: VoiceLanguage
 
 
-class VoiceStop(_Model):
-    """The visitor stopped speaking: the gateway sends the final text and closes the socket."""
+class ListenLink(_Model):
+    """A WebSocket address at the speech service, for one utterance. The browser sends 16 kHz, 16-bit, mono
+    little-endian PCM there in AWS's event-stream frames and reads what was heard from the events it sends back."""
 
-    type: Literal["stop"]
-
-
-type VoiceRequest = Annotated[VoiceStart | VoiceStop, Field(discriminator="type")]
-
-
-class VoiceHeard(_Model):
-    """Everything heard so far, which replaces the last `partial`. `final` is the last message before closing."""
-
-    type: Literal["partial", "final"]
-    text: Annotated[str, Field(max_length=4000)]
-
-
-class VoiceFailed(_Model):
-    """The socket could not carry on; it closes after this."""
-
-    type: Literal["error"]
-    error: ApiError
-
-
-type VoiceReply = Annotated[VoiceHeard | VoiceFailed, Field(discriminator="type")]
+    url: Annotated[str, Field(min_length=1, max_length=4096)]
+    expires_in: Annotated[int, Field(ge=1)] = Field(description="Seconds in which the socket must be opened.")
 
 
 # Public widget configuration: display settings only. Domains, identity, limits and PF details stay private (R13).
@@ -426,8 +428,11 @@ PUBLIC_TYPES = {
     "Pin": Pin,
     "PinPage": PinPage,
     "VoiceConsent": VoiceConsent,
-    "VoiceRequest": VoiceRequest,
-    "VoiceReply": VoiceReply,
+    "UploadRequest": UploadRequest,
+    "Upload": Upload,
+    "FileRequest": FileRequest,
+    "ListenRequest": ListenRequest,
+    "ListenLink": ListenLink,
 }
 ADAPTERS = {name: TypeAdapter(kind) for name, kind in PUBLIC_TYPES.items()}
 

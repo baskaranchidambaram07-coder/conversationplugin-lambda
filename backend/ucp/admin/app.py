@@ -31,8 +31,8 @@ import httpx2
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from ucp import database
 from ucp.admin import install
 from ucp.admin.records import Records
 from ucp.connector import AgentError
@@ -91,25 +91,25 @@ async def signed_in(request: Request) -> Admin:
         raise Problem("forbidden")
     address = f"refused:{visitor_address(request)}"
 
-    def refuse(code: Literal["sign_in_required", "forbidden"]) -> Problem:
+    async def refuse(code: Literal["sign_in_required", "forbidden"]) -> Problem:
         # Only refusals count against an address, so guessing is slowed while an office of administrators behind
         # one address is not; signed-in administrators have their own limit below.
-        state.limiter.check(address, ATTEMPTS_PER_MINUTE)
+        await state.limiter.check(address, ATTEMPTS_PER_MINUTE)
         return Problem(code)
 
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise refuse("sign_in_required")
+        raise await refuse("sign_in_required")
     if not state.identity:
         raise Problem("assistant_unavailable")  # this deployment names no identity provider for administrators
     try:
         subject = await verify_provider_token(token.strip(), state.identity, "", state.provider_keys)
     except Problem as problem:
-        raise refuse("sign_in_required") if problem.code == "forbidden" else problem from None
+        raise await refuse("sign_in_required") if problem.code == "forbidden" else problem from None
     row = await state.records.administrator(state.identity.issuer, subject)
     if not row:
-        raise refuse("forbidden")  # signed in, but not one of ours
-    state.limiter.check(f"admin:{subject}", PER_MINUTE)
+        raise await refuse("forbidden")  # signed in, but not one of ours
+    await state.limiter.check(f"admin:{subject}", PER_MINUTE)
     return Admin(row.issuer, row.subject, row.role, row.tenant_id)
 
 
@@ -683,10 +683,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with AsyncExitStack() as stack:
-            engine = create_async_engine(settings.database_url, pool_size=5, pool_pre_ping=True)
+            engine = database.engine(settings.database_url, pool_size=5, pool_pre_ping=True)
             stack.push_async_callback(engine.dispose)
             app.state.records = Records(engine)
             app.state.store = Store(engine)
+            app.state.limiter = Limiter(app.state.store)
             client = await stack.enter_async_context(httpx2.AsyncClient(timeout=httpx2.Timeout(10, read=30)))
             app.state.client = client
             app.state.provider_keys = ProviderKeys(client)
@@ -717,7 +718,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "host": set(json.loads(settings.host_secrets or "{}")),
     }
     app.state.origins = {origin.strip() for origin in (settings.admin_origins or "").split(",") if origin.strip()}
-    app.state.limiter = Limiter()
     app.state.visitor_address_header = settings.visitor_address_header
     app.include_router(router)
     # The console's preview is the chat on this address, so it reads uploaded images from here too.
