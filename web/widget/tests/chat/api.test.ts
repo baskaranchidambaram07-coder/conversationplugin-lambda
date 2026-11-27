@@ -125,3 +125,12 @@ test("the list of chats and a chat's pages are read with the session, and a curs
   ]);
   expect(new Set(calls().slice(1).map(([, auth]) => auth))).toEqual(new Set(["Bearer s_1"]));
 });
+
+test("the speech service's address for one utterance is asked for with the session and the language", async () => {
+  const link = { url: "wss://speech.example/stream-transcription-websocket?X-Amz-Signature=abc", expires_in: 60 };
+  const { fetcher, calls, mock } = scripted(() => Response.json(link));
+
+  expect(await gateway("w_1", async () => null, fetcher).listen("hi-IN")).toEqual(link);
+  expect(calls()[1]).toEqual(["/v1/voice/listen", "Bearer s_1"]);
+  expect(JSON.parse(mock.mock.calls[1]?.[1]?.body as string)).toEqual({ language: "hi-IN" });
+});

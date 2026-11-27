@@ -6,6 +6,8 @@ import type {
   Conversation,
   ConversationPage,
   Feedback,
+  ListenLink,
+  ListenRequest,
   Message,
   MessagePage,
   Pin,
@@ -17,7 +19,6 @@ import type {
   SessionRequest,
   VoiceConsent,
   VoiceLanguage,
-  VoiceStart,
 } from "@ucp/protocol/v1";
 
 /** Any failed call: `status` 0 means the network failed; `error` is the gateway's body when it sent one. */
@@ -179,19 +180,10 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
     async consent(body: VoiceConsent): Promise<void> {
       await authorised("/v1/voice/consent", { method: "POST", headers: JSON_TYPE, body: JSON.stringify(body) });
     },
-    /** The voice socket, open and started for the language: audio frames go in, what is heard comes back. The
-     *  token goes in its first message, never in its address. */
-    async voice(language: VoiceLanguage, place: Location = location): Promise<WebSocket> {
-      const token = await (session ?? start());
-      const socket = new WebSocket(`${place.protocol === "https:" ? "wss" : "ws"}://${place.host}/v1/voice`);
-      socket.binaryType = "arraybuffer";
-      await new Promise<void>((opened, failed) => {
-        socket.onopen = () => opened();
-        socket.onerror = () => failed(new Failure(0, null));
-      });
-      const begin: VoiceStart = { type: "start", token, language };
-      socket.send(JSON.stringify(begin));
-      return socket;
+    /** Where the visitor's browser sends one utterance: a socket at the speech service, good for a minute (M11). */
+    async listen(language: VoiceLanguage): Promise<ListenLink> {
+      const body: ListenRequest = { language };
+      return (await authorised("/v1/voice/listen", { method: "POST", headers: JSON_TYPE, body: JSON.stringify(body) })).json();
     },
     async pins(): Promise<Pin[]> {
       return ((await (await authorised("/v1/pins")).json()) as PinPage).pins;

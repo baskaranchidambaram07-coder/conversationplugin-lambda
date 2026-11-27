@@ -1,13 +1,14 @@
 // Listening (M11): the visitor's voice into words, by one of three engines.
 // - device: the browser's own recogniser, run on the device (Chrome 139 and later, desktop), so no audio leaves it;
-// - service: our gateway's speech service, over the voice socket, with the microphone captured here;
+// - service: the speech service, over a socket of its own that our gateway signs, with the microphone captured here;
 // - browser: the browser's own recogniser on its maker's servers, where the widget allows it.
-import type { ApiError, VoiceLanguage, VoiceReply } from "@ucp/protocol/v1";
+import type { ApiError, ListenLink, VoiceLanguage } from "@ucp/protocol/v1";
 
-import type { Api } from "../chat/api";
+import { type Api, Failure } from "../chat/api";
 // A file of our own, never inlined as a data: address, which the chat's content policy would refuse to run.
 import WORKLET from "./capture.worklet.js?url&no-inline";
 import { Endpointer } from "./endpoint";
+import { frame, unframe } from "./eventstream";
 
 export type Engine = "device" | "service" | "browser";
 
@@ -134,12 +135,17 @@ async function capture(context: AudioContext, onFrame: (pcm: ArrayBuffer, level:
 }
 
 const KINDS: Partial<Record<ApiError["code"], VoiceProblem["kind"]>> = { rate_limited: "busy", session_expired: "ended" };
+const AUDIO = { ":content-type": "application/octet-stream", ":event-type": "AudioEvent", ":message-type": "event" };
+const HEARD_CHARACTERS = 4000; // as long as a question may be
 
+type Result = { Alternatives?: { Transcript?: string }[]; IsPartial?: boolean };
+
+/** Hears one utterance at the speech service (docs/lambda-plan.md, 3.2): the gateway signs the socket's address, the
+ *  audio goes there in AWS's event-stream frames, and what was heard comes back the same way. */
 export function listenWithService(api: Api, context: AudioContext, options: Options): Listening {
   let socket: WebSocket | null = null;
   let stopCapture = () => {};
   let finished = false;
-  let cancelled = false;
   let lost = false;
   const endpoint = new Endpointer();
 
@@ -147,28 +153,54 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
     if (finished) return;
     finished = true;
     stopCapture();
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "stop" }));
+    // An empty audio event ends the stream: the service sends its last words, then closes the socket.
+    if (socket?.readyState === WebSocket.OPEN) socket.send(frame(AUDIO, new Uint8Array()));
   };
 
   const result = (async () => {
+    let link: ListenLink;
     try {
-      socket = await api.voice(options.language);
-    } catch {
-      throw new VoiceProblem("unavailable");
+      link = await api.listen(options.language);
+    } catch (failure) {
+      const code = failure instanceof Failure ? failure.error?.code : undefined;
+      throw new VoiceProblem((code && KINDS[code]) || "unavailable");
     }
-    const open = socket;
-    if (cancelled) {
-      open.close();
+    if (finished) return "";
+    const open = (socket = new WebSocket(link.url));
+    open.binaryType = "arraybuffer";
+    await new Promise<void>((opened, refused) => {
+      open.onopen = () => opened();
+      open.onerror = () => (finished ? opened() : refused(new VoiceProblem("unavailable")));
+    });
+    if (finished) {
+      open.close(); // stopped before anything could be heard
       return "";
     }
     const heard = new Promise<string>((resolve, reject) => {
+      const done: string[] = []; // the finished stretches of speech, in the order they came
+      let partial = ""; // the stretch still being spoken
       let last = "";
-      open.onmessage = (event: MessageEvent<string>) => {
-        const reply = JSON.parse(event.data) as VoiceReply;
-        if (reply.type === "error") return reject(new VoiceProblem(KINDS[reply.error.code] ?? "unavailable"));
-        last = reply.text;
-        if (reply.type === "final") resolve(last);
-        else options.onText(last);
+      open.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+        try {
+          const { headers, payload } = unframe(new Uint8Array(event.data));
+          if (headers[":message-type"] === "exception") {
+            return reject(new VoiceProblem(headers[":exception-type"] === "LimitExceededException" ? "busy" : "unavailable"));
+          }
+          if (headers[":event-type"] !== "TranscriptEvent") return;
+          const results: Result[] = JSON.parse(new TextDecoder().decode(payload)).Transcript?.Results ?? [];
+          for (const { Alternatives, IsPartial } of results) {
+            const words = Alternatives?.[0]?.Transcript ?? "";
+            if (IsPartial) partial = words;
+            else {
+              done.push(words);
+              partial = "";
+            }
+          }
+        } catch {
+          return reject(new VoiceProblem("unavailable")); // not a frame, or not what the service sends
+        }
+        const text = [...done, partial].filter(Boolean).join(" ").trim().slice(0, HEARD_CHARACTERS);
+        if (text !== last) options.onText((last = text));
       };
       open.onclose = () => (lost ? reject(new VoiceProblem("lost")) : resolve(last));
     });
@@ -177,7 +209,7 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
         context,
         (pcm, level) => {
           options.onLevel?.(level);
-          if (!finished && open.readyState === WebSocket.OPEN) open.send(pcm);
+          if (!finished && open.readyState === WebSocket.OPEN) open.send(frame(AUDIO, new Uint8Array(pcm)));
           if (endpoint.push(level, 100)) finish();
         },
         () => {
@@ -197,7 +229,7 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
     result,
     finish,
     cancel() {
-      cancelled = finished = true;
+      finished = true;
       stopCapture();
       socket?.close();
     },
