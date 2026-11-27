@@ -28,8 +28,9 @@ There is no network to manage, no load balancer and no server. Every resource's 
 - **A computer** with:
   - Python 3.11 or later;
   - the AWS command line, version 2.34 or later, signed in to the account;
-  - Terraform 1.11 or later;
-  - Node.js 24 and `uv`, to build the package (step 4). Docker isn't needed.
+  - Terraform 1.11 or later.
+
+  The functions' package comes ready-built in `dist/ucp-lambda.zip`. Docker isn't needed. (Installing from the source repository instead also needs Node.js 24 and `uv`, to build the package.)
 - **Your Purple Fabric agent's connection details,** which you enter in the admin console in step 6. They are stored encrypted in the database and never reach a visitor's browser.
 - **The first administrator's email address,** and an authenticator app on their phone.
 
@@ -92,7 +93,7 @@ It takes about a minute. It creates an encrypted, versioned, private bucket name
 python infra/aws/stack.py --env prod up
 ```
 
-It builds the functions' package, makes the database, builds everything else and prepares the database's tables. The first run takes about twenty minutes. When it finishes, it prints two addresses:
+It makes the database, builds everything else from the package and prepares the database's tables. The first run takes about twenty minutes. When it finishes, it prints two addresses:
 
 - **`chat at https://….cloudfront.net`:** the chat's address. The script tag on your pages loads from here.
 - **`console at https://….cloudfront.net`:** the admin console.
@@ -134,7 +135,7 @@ To check a page while testing, add `data-debug` to the script tag. The browser's
 | Logs | CloudWatch log groups `/ucp-prod/gateway` (the chat), `/ucp-prod/admin` (the console) and `/ucp-prod/ops` (one-off jobs) |
 | Alarms | `ucp-prod-gateway-errors` and `ucp-prod-admin-errors` (more than 5 failed requests in 5 minutes), and `ucp-prod-gateway-throttled` (requests turned away because too many functions were running). To be notified, an administrator adds an SNS action to each |
 | Restore the database | Automatic backups allow a restore to any moment in the last 7 days: in the RDS console, choose **Restore to point in time** |
-| Rotate the key that signs visitors' sessions | Set `UCP_ENV=prod` (PowerShell: `$env:UCP_ENV="prod"`), then `cd backend` and `uv run python ../infra/aws/secret_store.py session-keys`. Sessions in progress keep working |
+| Rotate the key that signs visitors' sessions | Set `UCP_ENV=prod` (PowerShell: `$env:UCP_ENV="prod"`), then `python infra/aws/secret_store.py session-keys`. Sessions in progress keep working |
 
 There is nothing to switch off overnight: with no visitors, nothing runs.
 

@@ -12,7 +12,7 @@ data "aws_rds_cluster" "main" {
 locals {
   database = {
     host = data.aws_rds_cluster.main.endpoint
-    name = data.aws_rds_cluster.main.database_name
+    name = coalesce(data.aws_rds_cluster.main.database_name, "postgres") # the engine's own, if none was named
     user = data.aws_rds_cluster.main.master_username
     # What a role needs to sign in as that user: named by the cluster's own ID, not its name.
     sign_in = join("", [

@@ -4,6 +4,8 @@ Status: begun as a draft for discussion on 12 November 2026 and kept up to date 
 
 Companion document: `government-readiness.md` (UK first).
 
+**In this repository, the Lambda build,** this document is kept as it stood at version 1.1.0 of the container build. What this build does differently, and why, is in `lambda-plan.md`: where the two differ, that plan is right here. In short: no ClamAV, load balancer or container (GuardDuty scans files in S3, and CloudFront calls three Lambda functions); limits and the circuit breaker are counted in the database, not in memory (D11); the voice socket is replaced by a signed link to the speech service; and the College pages and language sample sites named under M15 are not here.
+
 Sources: `universal_conversation_platform_internal_discussion.docx` (v0.1), `Universal Conversational Embed SDK Architecture.png`, the product brief given in chat, and the public Purple Fabric documentation.
 
 "UCP" below means the Universal Conversation Platform. "PF" means Purple Fabric.

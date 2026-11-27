@@ -36,6 +36,7 @@ There is no network of our own, no load balancer, no container and no registry.
 | A new key for visitors' sessions | `cd backend && uv run python ../infra/aws/secret_store.py session-keys` | seconds |
 | A shared secret for a signed-in site | `cd backend && uv run python ../infra/aws/secret_store.py host-secret NAME` | seconds |
 | The smoke suite | `cd backend && uv run python smoke.py "$(python ../infra/aws/deploy.py --url)" w_smoke` | 2 minutes |
+| The bundle a customer installs from | `python infra/aws/bundle.py 1.0.0` | 2 minutes |
 | Remove everything | `python infra/aws/stack.py teardown` | 15 minutes |
 
 ## A first build

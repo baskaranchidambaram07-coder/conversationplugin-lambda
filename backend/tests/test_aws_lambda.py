@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.test_public import document
 from tests.test_sessions import KEYS
+from tests.test_turns import Visitor, events, settings_for, wait_for
 from ucp import aws, aws_lambda
 from ucp.gateway.app import create_app
 from ucp.settings import Settings
@@ -68,6 +69,29 @@ def test_no_database_connection_outlives_a_request_so_the_database_can_pause(beh
     assert pool().checkedout() == 0 and pool().checkedin() == 0  # none in use, and none kept open either
     assert client.get("/readyz").status_code == 200  # and the next request connects again
     assert pool().checkedin() == 0
+
+
+def test_an_answer_streams_whole_through_the_entry_and_only_then_are_the_connections_closed(database_url, fake_pf):
+    widget_id = f"w_{secrets.token_hex(4)}"
+
+    async def publish():
+        engine = create_async_engine(database_url)
+        await seed(Store(engine), {widget_id: document(agent_profile="fake")})
+        await engine.dispose()
+
+    asyncio.run(publish())
+    app = create_app(settings_for(database_url, fake_pf))
+    with TestClient(aws_lambda.Edge(app), base_url=BASE) as client:
+        visitor = Visitor(client, widget_id)
+        conversation = visitor.conversation()
+
+        streamed = events(visitor.ask(conversation, "Hello"))
+
+        # The answer is written by a task beside the request: the entry must not close its connections under it.
+        assert [streamed[0].type, streamed[-1].type] == ["message.started", "message.completed"]
+        assert wait_for(visitor, conversation, streamed[0].message_id).status == "complete"
+        pool = app.state.store.engine.pool
+        assert (pool.checkedout(), pool.checkedin()) == (0, 0)
 
 
 def test_the_deployments_secrets_become_the_settings_the_app_reads_once_per_instance(monkeypatch):

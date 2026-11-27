@@ -10,8 +10,8 @@ NAME picks the settings file infra/aws/environments/NAME.tfvars.json (dev when l
     package       build the functions' package, dist/ucp-lambda.zip (infra/aws/package.py)
     plan          what Terraform would change
     up            build or update everything and release: the database if there is none yet, Terraform, then the
-                  database migrations (about 20 minutes the first time, a few after). Builds the package first
-                  unless --keep-package is given
+                  database migrations (about 20 minutes the first time, a few after). Builds the package first,
+                  unless --keep-package is given or this is a bundle, which carries it ready-built
     status        the addresses, whether they answer, and whether the database is awake
     admin EMAIL   invite an administrator to the admin console (infra/aws/console_admin.py)
     teardown      everything removed but Terraform's state bucket (and, in dev, GitHub's sign-in, which the deploying
@@ -125,7 +125,9 @@ def bootstrap() -> None:
 
 
 def package() -> None:
-    if ARGS.keep_package and PACKAGE.exists():
+    """Builds the functions' package, unless it is to be kept as it is: asked for, or this is a customer's bundle,
+    which carries the package ready-built and none of the source to build it from."""
+    if PACKAGE.exists() and (ARGS.keep_package or not (ROOT / "backend").exists()):
         return
     subprocess.run([sys.executable, str(HERE / "package.py")], check=True)
 
