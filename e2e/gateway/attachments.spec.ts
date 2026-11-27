@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
 
-// Attachments (M10) through the real gateway: chosen in the composer, uploaded, sent with a question to the fake PF,
-// which names them in its answer, then saved back from the question. A file PF does not take is refused in words.
+// Attachments (M10) through the real gateway: chosen in the composer, sent straight to the stand-in for the files'
+// bucket (backend/fakes3.py) at the address the gateway signs, kept once the stand-in's scan has passed them, sent with
+// a question to the fake PF, which names them in its answer, then saved back from the question. A file PF does not
+// take is refused in words. The stand-in's scan answers at once, so one journey holds the gateway's answer back itself
+// to see a file being checked.
 const PUBLIC = "http://127.0.0.1:4174/hosts/gateway.html";
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PDF = { name: "Tenancy agreement.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n%%EOF\n") };
@@ -31,7 +34,7 @@ test("a visitor attaches a document and a picture, asks about them, and saves on
   const composer = chat.getByRole("list", { name: "2 files attached" });
   await expect(composer.getByText("Tenancy agreement.pdf")).toBeVisible();
   await expect(composer.locator("img")).toHaveAttribute("src", /^blob:/); // the picture shows itself
-  await expect(composer.getByRole("progressbar")).toHaveCount(0, { timeout: 10_000 }); // both uploaded
+  await expect(composer.getByRole("progressbar")).toHaveCount(0, { timeout: 10_000 }); // both sent, checked and kept
   const field = chat.getByRole("textbox", { name: "Your question" });
   await field.fill("What do these say?");
   await field.press("Enter");
@@ -64,7 +67,8 @@ test("a file PF does not take, or a sixth file, is refused in plain words and ne
   );
   await expect(chat.getByRole("list", { name: /attached/ })).toHaveCount(0);
 
-  // Named .pdf but not a PDF: the browser lets it through, the gateway refuses it from its bytes.
+  // Named .pdf but not a PDF: the browser lets it through and the bucket takes it; the gateway refuses it from its
+  // bytes when asked to keep it.
   await picker.setInputFiles({ name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("MZ not a pdf") });
   await expect(chat.getByRole("alert")).toHaveText(
     "invoice.pdf could not be attached. Check it is a PDF, a Word document, or a JPG or PNG picture.",
@@ -76,6 +80,31 @@ test("a file PF does not take, or a sixth file, is refused in plain words and ne
   await picker.setInputFiles(six);
   await expect(chat.getByRole("alert")).toHaveText("You can attach up to 5 files to one question.");
   await expect(chat.getByRole("list", { name: "5 files attached" })).toBeVisible();
+});
+
+test("a file whose scan has no verdict yet says it is being checked, holds Send, and is kept once it has one", async ({
+  page,
+}) => {
+  // The first time the chat asks the gateway to keep the file, it is told what the gateway says while a scan runs.
+  const scanning = { code: "assistant_unavailable", message: "test", retryable: true, retry_after: 2, reference: "r_test" };
+  let asked = 0;
+  await page.route("**/v1/conversations/*/files", (route) =>
+    ++asked === 1 ? route.fulfill({ status: 503, json: scanning }) : route.fallback(),
+  );
+  const chat = await open(page);
+  await chat.locator('input[type="file"]').setInputFiles(PDF);
+
+  const composer = chat.getByRole("list", { name: "1 file attached" });
+  await expect(composer.getByRole("progressbar", { name: "Checking Tenancy agreement.pdf" })).toBeVisible();
+  await expect(composer.getByText("Checking", { exact: true })).toBeVisible();
+  await chat.getByRole("textbox", { name: "Your question" }).fill("What does this say?");
+  await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+
+  await expect(composer.getByRole("progressbar")).toHaveCount(0, { timeout: 10_000 }); // asked again after the wait
+  await expect(composer.getByText("1 KB")).toBeVisible(); // its size again, where "Checking" was
+  expect(asked).toBe(2);
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByRole("article").getByText("I read Tenancy agreement.pdf.")).toBeVisible({ timeout: 20_000 });
 });
 
 test("a document carrying a virus is refused by the scan, in words, and never sent", async ({ page }) => {

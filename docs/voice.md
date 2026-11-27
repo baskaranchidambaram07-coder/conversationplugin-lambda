@@ -2,6 +2,8 @@
 
 Status: built on `module/m11-voice` on 19 November 2026 (pull requests 141 to 144) and merged into `develop` the same day. It answers M11-T1 (the provider path) and records how M11-T2 to T5 were built. Research on browsers and speech services was done on 19 November 2026; facts that could not be confirmed are marked.
 
+**The Lambda build (27 November):** listening no longer passes through the gateway, because a Lambda function cannot hold a socket open. The gateway signs a link, and the visitor's browser sends its audio straight to the speech service (`lambda-plan.md`, section 3.2). Sections 2 to 8 and 10 describe that. The comparison in 4.3 and the task list in 9 stay as they were written.
+
 **Your decisions (19 November):**
 - Build tasks 1 to 3, with AWS (Transcribe and Polly) as dev's speech service in `us-east-1`. Production's provider is decided later.
 - Languages: English by default. Administrators choose more, each language opening onto its regions, each region with a checkbox.
@@ -20,11 +22,12 @@ Status: built on `module/m11-voice` on 19 November 2026 (pull requests 141 to 14
 
 | Fact | Consequence |
 |---|---|
-| PF takes and returns text only; it has no speech service (confirmed by you, 19 November). | Speech-to-text runs before PF and text-to-speech after it, outside PF. Our gateway sits between them already, so it orchestrates both. |
+| PF takes and returns text only; it has no speech service (confirmed by you, 19 November). | Speech-to-text runs before PF and text-to-speech after it, outside PF. Our gateway sits between them already: it signs the visitor's way to speech-to-text, and calls text-to-speech itself. |
 | PF takes 2 to 5 seconds to its first word. Short answers arrive all at once; long ones stream at about 260 characters a second (`pf-capability-sheet.md` section 6). | PF's wait is most of the delay, and nothing we build shortens it. We keep our own share small and make the wait audible. PF streams about 17 times faster than speech (about 15 characters a second), so once the first sentence is ready, reading never runs dry. |
-| Nothing about PF reaches the browser (R13). | Unchanged: speech travels between the browser and our gateway only. |
+| Nothing about PF reaches the browser (R13). | Unchanged. The visitor's audio goes from the browser to the speech service, at an address our gateway signs: it names the speech service and nothing of PF. Spoken answers come from our gateway. |
+| A Lambda function serves one request at a time and cannot hold a socket open (`lambda-plan.md`, L1). | The gateway carries no audio on the way in. It checks who may speak and signs a link good for one utterance. |
 | UK customers want personal data processed in the UK (T19). | A voice is personal data. The speech service must process audio in London and keep nothing. |
-| The chat runs in a cross-origin iframe under a strict content policy (`default-src 'none'`). | The host page must grant the microphone to our frame. The policy already allows what voice needs (section 8). |
+| The chat runs in a cross-origin iframe under a strict content policy (`default-src 'none'`). | The host page must grant the microphone to our frame. The policy names the speech service's socket, and nothing else new (section 8). |
 | The first load is held under 100 KB compressed. | All voice code loads on the first press of a voice button, as one chunk of 60 KB or less. |
 
 ## 3. Where the time goes
@@ -45,14 +48,14 @@ Voice products aim for about 0.5 s and accept up to 1.5 s (Voice AI primer, June
 - **Our share stays under about 1 second.** This is measured and logged per answer, like the gateway's share of the first word today.
 - **The wait is audible.** A soft sound plays from the moment the question is sent until the first word arrives, so silence never reads as failure.
 - **The first piece read is short.** The first sentence, or the first clause of 60 characters or more, is read alone. After that, sentences are joined into pieces of up to about 250 characters.
-- **Nothing is set up after the visitor speaks.** The microphone, the audio output and the connection to the gateway are prepared on the button press, which also satisfies iPhone's rule that audio starts from a tap.
+- **Nothing is set up after the visitor speaks.** The microphone, the audio output and the socket to the speech service are prepared on the button press, which also satisfies iPhone's rule that audio starts from a tap.
 - **Later, if measured worthwhile:** create the PF conversation when listening starts, since a new chat's first question pays for creating it.
 
 ## 4. The provider path (M11-T1)
 
 Speech-to-text and text-to-speech are separate, each behind a small interface with a fake for tests (D4):
 
-- `Listener`: audio frames in, partial and final text out.
+- `Listener`: a language in, an address out, where the visitor's browser sends audio frames and reads partial and final text.
 - `Speaker`: text in, audio out.
 
 Two kinds of engine sit behind them.
@@ -79,11 +82,14 @@ So the browser's recogniser cannot be the main path: it is missing on Firefox an
 
 Spoken replies through the browser's own voices (`speechSynthesis`) are the fallback when no speech service is set up. They are free and instant, but their quality depends on the device. Chrome cuts off speech after about 15 seconds, so they are fed one sentence at a time, as the cloud path is.
 
-### 4.2 A cloud speech service, through our gateway
+### 4.2 A cloud speech service, with our gateway's leave
 
 This works in every supported browser:
 
-- **Listening.** The chat records 16 kHz 16-bit mono audio with an AudioWorklet. It sends 100 ms frames (3,200 bytes) over a WebSocket to the gateway. The gateway streams them to the speech service and returns partial and final text.
+- **Listening.**
+  - The chat asks the gateway for a link (`POST /v1/voice/listen`). The gateway checks who may speak, then signs the address of the speech service's own WebSocket, good for one utterance.
+  - The chat records 16 kHz 16-bit mono audio with an AudioWorklet and sends 100 ms frames (3,200 bytes) to that socket, in the service's own framing.
+  - Partial and final text come back on the same socket. The gateway hears none of it.
 - **Speaking.**
   - A question sent with `speak: true` makes the gateway read the answer aloud as it streams. Its speakable text is cut into pieces, each piece is synthesised (two ahead at most), and the audio comes back in the answer's own stream as `speech.audio` events, in order. The chat plays them through Web Audio.
   - Because the gateway reads only its own agent's answers, it can never become a free text-to-speech service for anyone who calls it.
@@ -125,15 +131,15 @@ sequenceDiagram
     participant S as Speech service
     participant P as PF agent
     V->>C: presses the voice button
-    C->>G: opens the voice socket, sends its session token
+    C->>G: asks for a link, with its session token
+    G-->>C: the speech service's socket address, signed for one utterance
+    C->>S: opens the socket
     loop while speaking
-        C->>G: 100 ms audio frame
-        G->>S: audio frame
-        S-->>G: partial text
-        G-->>C: partial text, shown in the box
+        C->>S: 100 ms audio frame
+        S-->>C: partial text, shown in the box
     end
-    S-->>G: final text
-    G-->>C: final text
+    C->>S: an empty frame: the visitor has stopped
+    S-->>C: final text, then the socket closes
     C->>G: sends the question with speak on
     G->>P: the question
     C-->>V: soft waiting sound
@@ -145,7 +151,7 @@ sequenceDiagram
     C-->>V: reads the answer aloud
 ```
 
-The text path is unchanged: the question goes through today's endpoint and its answer streams as today. Voice adds the socket in front and the audio events alongside.
+The text path is unchanged: the question goes through today's endpoint and its answer streams as today. Voice adds the link and the speech service's socket in front, and the audio events alongside.
 
 ### 5.1 What other modules depend on
 
@@ -157,11 +163,15 @@ The text path is unchanged: the question goes through today's endpoint and its a
   The console's Look station gets the three, beside the attachments switch. Which cloud is used is a server setting, never sent to the browser.
 - **Asking with voice:** `SendMessage.speak: bool`, default false.
 - **The answer's stream:** a new event `speech.audio`, carrying `{index, text, audio}`. `audio` is base64 MP3 at 24 kHz and 48 kbit/s, which every supported browser decodes, about 8 KB a second of speech after base64. Chats that do not know the event ignore it.
-- **The voice socket, `GET /v1/voice` (WebSocket):**
-  - The token goes in the first message, `{"type": "start", "token", "language"}`, and never in the address, so it stays out of logs.
-  - Then binary frames of audio, then `{"type": "stop"}`.
-  - The gateway answers with `partial`, `final` or `error`. `error` carries the usual `ApiError`, so the problem kinds in the chat stay as they are.
-  - The socket must come from our own origin; anything else is refused before it opens.
+- **The link, `POST /v1/voice/listen`:**
+  - The body is `{"language"}`, and the session token goes in the `Authorization` header, as on every call. The request must come from our own origin.
+  - The reply is `{"url", "expires_in"}`: a WebSocket address at the speech service, to be opened within 60 seconds. It fixes the language, the encoding and the sample rate.
+  - A refusal is the usual `ApiError`, so the problem kinds in the chat stay as they are: `rate_limited` reads as busy, `session_expired` as ended, anything else as unavailable.
+- **The speech service's socket** (Amazon Transcribe's streaming protocol, in AWS's event-stream frames; `web/widget/src/voice/eventstream.ts`):
+  - The chat sends each audio frame as an `AudioEvent`. An `AudioEvent` with no audio ends the stream.
+  - The service answers with `TranscriptEvent` messages. Each result is partial or finished; what was heard so far is the finished results, then the partial one, cut to 4,000 characters.
+  - The service then closes the socket, and the last text heard is the question.
+  - An `exception` message is a refusal: `LimitExceededException` reads as busy, anything else as unavailable. So does a frame whose lengths or checksums do not hold.
 - **The loader:** `iframe.allow` gains `microphone` and `on-device-speech-recognition`, only when the widget has voice switched on.
 - **Consent:** a `voice_consents` table (migration 0012) records the visitor, the widget, the time and the version of the notice they accepted.
 
@@ -179,37 +189,34 @@ Answers are Markdown with tables, code, charts and diagrams. They are read aloud
 
 | | Per visitor | 100 visitors at once |
 |---|---|---|
-| Listening (up only) | 32 KB/s of audio, 10 frames a second | 3.2 MB/s, 1,000 frames a second |
+| Listening | one short request for a link per utterance; no audio | 100 short requests; no audio |
 | Speaking (down only) | about 8 KB/s, one event per piece | about 0.8 MB/s |
 
-- Forwarding frames is network work, not computing work. One gateway task (1 vCPU) handles it alongside text chat.
-- Frames are 100 ms, not 20 ms, so the Python loop handles five times fewer messages. This adds at most 0.1 s.
+- The audio, 32 KB/s in 10 frames a second, goes from the browser to the speech service and never through the gateway.
+- Frames are 100 ms, not 20 ms, so the browser frames and sends five times fewer messages. This adds at most 0.1 s.
 - Visitors hold the socket only while the microphone is open.
 
 **How many visitors listen at once.** At 1,000 spoken questions an hour, each about 8 seconds long, about 2 visitors are listening at any moment. At 20,000 an hour, about 44 are. The speech service's limits (100 concurrent recognitions on Azure, 25 on AWS) bind long before the gateway does. Raise them before a large customer goes live.
 
-**Limits we enforce, as for text (M12-T4):**
-- one socket per session;
-- at most 60 seconds per utterance;
-- frames of at most 6,400 bytes;
-- at most 50 KB/s;
-- 20 listeners at once per tenant on each instance, like `Turns.admit` (`Limits.concurrent_listeners`);
+**Limits we enforce, as for text (M12-T4),** all when the link is asked for, since no audio passes through us:
+- the token, one of the widget's own languages, and the visitor's consent, all checked before a link is given;
 - 10 utterances a minute per visitor (`Limits.utterances_per_minute_per_session`);
-- the token, one of the widget's own languages, and the visitor's consent, all checked before any audio is taken.
+- 20 listeners at once per tenant (`Limits.concurrent_listeners`). With no socket of ours to count, a tenant's listeners are its links of the last ten seconds, counted in PostgreSQL so that every instance counts together;
+- a link is good for 60 seconds, and fixes the language, the encoding and the sample rate;
+- at most 60 seconds per utterance. The chat stops there. The gateway can no longer end a stream that runs too long: a client that ignores the limit is bounded by the limits above and by the speech service's own quota of streams.
 
 A daily allowance of minutes per widget is left for later, with the text quotas it would sit beside (D11).
 
 When the speech service is full or down, the chat says so and the visitor can type. The circuit breaker used for PF is reused per speech service.
 
-**Releases and draining:**
-- The gateway's target already drains for 120 seconds, longer than the 60-second utterance limit, so a release does not cut anyone off mid-sentence.
+**Releases:**
+- A release cuts no one off mid-sentence: the socket is the speech service's, not ours.
 - A socket that drops ends listening, and the visitor keeps what was heard so far.
-- Sockets send a ping every 15 seconds, well inside the 60-second CloudFront and 120-second load balancer idle limits. Both carry WebSockets as they are.
 
 **Growing:**
-- **First,** voice runs inside the gateway service.
-- **When voice traffic is large enough to matter,** the same image runs as a separate ECS service. The load balancer sends it `/v1/voice` by path, so it scales and releases on its own. It scales on active connections, which needs the autoscaling permissions still waiting on an AWS administrator.
-- **WebSocket, not WebRTC.** WebRTC is the usual choice for full-duplex voice with interruption over poor mobile networks. It needs relay (TURN) servers and UDP, which our CloudFront and load balancer do not carry. Utterances here are short and one way at a time, so a WebSocket is enough. WebRTC is reconsidered only if interrupting by voice (barge-in) becomes a requirement.
+- **Listening** needs no capacity of ours: an utterance costs the gateway one short request. The speech service's quota of streams is the limit to raise.
+- **Speaking** runs inside the answer's own request, and grows as answers do.
+- **WebSocket, not WebRTC.** WebRTC is the usual choice for full-duplex voice with interruption over poor mobile networks. It needs relay (TURN) servers and UDP, which nothing of ours carries. Utterances here are short and one way at a time, so a WebSocket is enough. WebRTC is reconsidered only if interrupting by voice (barge-in) becomes a requirement.
 
 **Cost, at Azure's third-party prices:**
 - **A college-sized load,** 500 spoken questions a day: 8 seconds each is about 67 minutes a day, about $1.10 to recognise. Answers read at 500 characters each are 250,000 characters a day, about $4. That is roughly $150 a month.
@@ -218,7 +225,7 @@ When the speech service is full or down, the chat says so and the visitor can ty
 ## 7. Security, privacy and consent
 
 - **No audio is kept.**
-  - The gateway holds frames in memory only while forwarding them, and writes no audio anywhere: no table, file or log.
+  - The gateway never receives the visitor's audio: it goes from the browser to the speech service. No audio is written anywhere: no table, file or log.
   - Recognised text becomes the question, which is stored as any typed question is.
   - The recommended service keeps nothing.
   - M11-T4's "unless configured" is left for later: there is no setting to keep audio.
@@ -228,8 +235,8 @@ When the speech service is full or down, the chat says so and the visitor can ty
   - The browser's own microphone prompt follows. A refusal there is explained in the chat, with how to allow it.
 - **Listening stops when the page is hidden.** Visitors are never recorded from a background tab.
 - **New threat-model entry, T23: a visitor's voice is kept, sent abroad, or the voice route is abused.** Its mitigations are the points above plus:
-  - the same-origin check on the socket;
-  - the token in the first message;
+  - the same-origin check on the request for a link, which carries the session token in its header, never in an address;
+  - a link signed for one utterance: good for 60 seconds, its language and audio format fixed, made with a temporary key that can do nothing else;
   - the limits in section 6;
   - text-to-speech only for the agent's own answers;
   - the provider's region pinned to the deployment's.
@@ -238,10 +245,11 @@ When the speech service is full or down, the chat says so and the visitor can ty
 
 - **The host page.** Our loader asks for the microphone on the frame. A host whose own `Permissions-Policy` header restricts the microphone must add our origin to it, for example `Permissions-Policy: microphone=(self "https://chat.example")`. M11-T5 documents this in the integration guide, beside the content-policy line.
 - **Prompts.** In Chrome, the microphone prompt names the host site, since our frame borrows the host's permission. Safari asks on each visit.
-- **Our content policy needs no change:**
-  - the socket is our own origin (`connect-src 'self'`; this covers `wss:` in current browsers, to be confirmed on all three engines in the tests);
+- **Our content policy gains one address:**
+  - the speech service's socket, which the gateway writes into `connect-src` from its own settings (`wss://transcribestreaming.REGION.amazonaws.com:8443` on AWS);
   - the AudioWorklet is a script file of our own (`script-src 'self'`);
   - the audio is decoded into Web Audio, never loaded from an address.
+- **The visitor's network** must let the browser out on port 8443, where Transcribe's socket answers. Where it does not, the chat says voice is unavailable and, where the widget allows, listens with the browser's own recogniser.
 - **iPhone.** The audio output is unlocked on the button press. Recognition through Safari's own engine is push-to-talk only, as its continuous mode is unreliable.
 - **No microphone, or a refusal.** The buttons say why when pressed, and typing is unaffected.
 
@@ -273,9 +281,10 @@ Feature branches into `module/m11-voice`. Everything up to task 4 is built and t
 | Settings | `WidgetConfig.voice_enabled`, `voice_languages`, `browser_speech` (`backend/ucp/protocol.py`) | Off by default. The list of languages is `VOICE_LANGUAGES`; the first chosen is the default. |
 | Console | Look station (`web/console/src/look.tsx`) | The voice switch. The languages, as a field that opens onto each language, and each language onto its regions with a checkbox (at least one always stays). The default language, and the browser's own recogniser. Install shows the host's microphone line when voice is on. |
 | Loader | `web/loader/src/index.ts` | `allow="microphone; on-device-speech-recognition"` on the frame, only when voice is on. |
-| Gateway | `backend/ucp/speech.py`, `backend/ucp/gateway/voice.py`, `backend/ucp/turns.py` | The two interfaces; the voice socket and its limits; consent (`voice_consents`, migration 0012); answers read aloud as `speech.audio` events. `UCP_SPEECH` picks `none` (the browser's engines), `fake` (tests) or `aws`. |
-| AWS | `backend/ucp/aws_speech.py`, `infra/aws/stack/service.tf` | Transcribe streaming over a presigned WebSocket, in AWS's event-stream frames. Polly's neural voices, one signed request per piece. Signature Version 4 and the task role's credentials, with no AWS library. |
-| Chat | `web/widget/src/voice/` | The voice bar, loaded on the first press (4 KB) with its AudioWorklet (1.4 KB). Dictation, the conversation and the player. |
+| Gateway | `backend/ucp/speech.py`, `backend/ucp/gateway/voice.py`, `backend/ucp/turns.py` | The two interfaces; the link for one utterance and its checks (`POST /v1/voice/listen`); consent (`voice_consents`, migration 0012); answers read aloud as `speech.audio` events. `UCP_SPEECH` picks `none` (the browser's engines), `fake` (tests) or `aws`. |
+| AWS | `backend/ucp/aws_speech.py`, `infra/aws/stack/service.tf` | The presigned address of Transcribe's streaming WebSocket, which the visitor's browser opens. Polly's neural voices, one signed request per piece. Signature Version 4 and the role's credentials (`backend/ucp/aws.py`), with no AWS library. |
+| Chat | `web/widget/src/voice/` | The voice bar, loaded on the first press (5 KB) with its AudioWorklet (1.4 KB). Dictation, the conversation and the player. The speech service's socket and AWS's event-stream frames (`listen.ts`, `eventstream.ts`). |
+| Stand-in | `backend/faketranscribe.py` | The speech service's socket for development and the browser journeys: the same frames, and a fixed question heard in any voiced audio. |
 
 ### Languages
 
@@ -304,19 +313,20 @@ How they are chosen:
 | Where | Listening | Speaking |
 |---|---|---|
 | This machine, as set up (`devstack.py`, `UCP_SPEECH` unset) | Chrome's own recogniser, on the device where the language is installed, or on Google's servers where the widget allows it (the dev and local widgets do) | The browser's own voices |
-| This machine with `UCP_SPEECH=aws` | Transcribe in `us-east-1`, with this machine's AWS credentials | Polly |
-| Dev on AWS (`UCP_SPEECH=aws`, set by Terraform) | Transcribe, with the task role | Polly |
-| The browser journeys (`e2e/gateway.config.ts`) | The fake speech service, from Chromium's fake microphone | Silence, played through Web Audio |
+| This machine with `UCP_SPEECH=aws` | Transcribe in `us-east-1`, through a link signed with this machine's AWS credentials | Polly |
+| Dev on AWS (`UCP_SPEECH=aws`, set by Terraform) | Transcribe, through a link signed with the gateway's role | Polly |
+| The browser journeys (`e2e/gateway.config.ts`) | The stand-in for the speech service's socket, from Chromium's fake microphone | Silence, played through Web Audio |
 
 **What AWS has to allow.**
 - **Permission:** the permissions boundary and the deployer's policy each carry one statement, `SpeechInTheDeploymentsRegion`. It allows `polly:SynthesizeSpeech` and `transcribe:StartStreamTranscriptionWebSocket`, in `us-east-1` only. An administrator published both on 24 November (`infra/aws/iam/README.md`, "Updating a policy").
-- **The way out:** Polly answers on port 443, as PF does. Transcribe's streaming socket answers on port 8443 only, so the gateway's security group has a rule of its own for it (`gateway_to_transcribe` in `infra/aws/stack/network.tf`).
+- **The way out:** Polly answers the gateway on port 443, as PF does. Transcribe's streaming socket answers on port 8443 only, and it is now the visitor's browser that opens it, so the chat page's content policy names that port (section 8) and the gateway needs no way out to it.
 - Where AWS refuses or cannot be reached, the chat says voice is unavailable and, where the widget allows, listens and speaks with the browser's own engines instead.
 
 **Checked against AWS:**
 - **19 November, without the permission:** Polly and Transcribe both accepted our signature and refused only for lack of permission. Transcribe's refusal came back as an event-stream frame, which our code read.
 - **24 November, with it, speaking:** on the hosted sample page, a voice conversation through the dev gateway had every piece of its answer voiced by Polly (ten of ten, as MP3).
-- **24 November, with it, listening:** from the build machine, the gateway's own Transcribe code heard an en-GB recording word for word. From the dev gateway the connection timed out: its security group let it out on port 443 only. The rule above was added for that; listening through dev is to be checked once the rule is applied.
+- **24 November, with it, listening:** from the build machine, the gateway's own Transcribe code heard an en-GB recording word for word. From the dev gateway the connection timed out: its security group let it out on port 443 only. A rule was added for that; listening through dev is to be checked once the rule is applied.
+- **27 November, the Lambda build:** the chat's own framing holds the same bytes in its tests as the gateway's (`web/widget/tests/voice/eventstream.test.ts`, `backend/tests/test_aws_speech.py`), and the browser journeys speak to the stand-in. A browser has not yet spoken to Transcribe itself: to be checked on dev, with how long Transcribe keeps a socket open before the first audio (the visitor may still be answering the microphone prompt).
 
 ## 11. Sources
 

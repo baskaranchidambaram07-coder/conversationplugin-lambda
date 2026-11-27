@@ -6,6 +6,9 @@ import type {
   Conversation,
   ConversationPage,
   Feedback,
+  FileRequest,
+  ListenLink,
+  ListenRequest,
   Message,
   MessagePage,
   Pin,
@@ -15,9 +18,10 @@ import type {
   SendMessage,
   Session,
   SessionRequest,
+  Upload,
+  UploadRequest,
   VoiceConsent,
   VoiceLanguage,
-  VoiceStart,
 } from "@ucp/protocol/v1";
 
 /** Any failed call: `status` 0 means the network failed; `error` is the gateway's body when it sent one. */
@@ -31,7 +35,16 @@ export class Failure extends Error {
 }
 
 const JSON_TYPE = { "content-type": "application/json" };
+const CHECK_MS = 120_000; // how long a sent file may wait for the virus check's verdict
 const before = (cursor?: string | null) => (cursor ? `?before=${encodeURIComponent(cursor)}` : "");
+
+/** A body's SHA-256 in hex. On AWS the request is signed on its way to the gateway, and the signature needs it
+ *  (docs/lambda-plan.md, L2). */
+export async function sha256(body: string | Blob): Promise<string> {
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body) : await body.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 export type Api = ReturnType<typeof gateway>;
 
@@ -45,11 +58,13 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
   let signedIn = false;
 
   async function call(path: string, init: RequestInit = {}): Promise<Response> {
+    const body = init.body as string | Blob | null | undefined; // all this file sends
+    const headers = body == null ? init.headers : { ...init.headers, "x-amz-content-sha256": await sha256(body) };
     let response: Response;
     try {
-      response = await fetcher(path, { ...init, credentials: "omit" });
+      response = await fetcher(path, { ...init, headers, credentials: "omit" });
     } catch (error) {
-      if ((error as Error).name === "AbortError") throw error; // the visitor pressed stop
+      if ((error as Error).name === "AbortError") throw error; // the visitor pressed stop, or removed a file
       throw new Failure(0, null);
     }
     if (response.ok) return response;
@@ -84,32 +99,41 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
     }
   }
 
-  /** Uploads a file to a chat, reporting its progress from 0 to 1: fetch cannot report an upload's progress. */
-  async function upload(conversationId: string, file: File, onProgress: (done: number) => void, replay = true): Promise<FileBlock> {
-    const token = await (session ?? start());
-    const reply = await new Promise<{ status: number; text: string }>((resolve) => {
+  /**
+   * Attaches a file to a chat, in three steps (docs/lambda-plan.md, 3.1): ask where its bytes go, send them straight
+   * to storage, then have the gateway keep the file once the virus check has passed it. `onProgress` goes from 0 to 1
+   * as the bytes are sent; at 1 the file is being checked. `signal` stops it: the visitor removed the file, or left.
+   */
+  async function upload(conversationId: string, file: File, onProgress: (done: number) => void, signal?: AbortSignal): Promise<FileBlock> {
+    const chat = `/v1/conversations/${conversationId}`;
+    const post = (body: UploadRequest | FileRequest) => ({ method: "POST", headers: JSON_TYPE, body: JSON.stringify(body), signal });
+    const place: Upload = await (await authorised(`${chat}/uploads`, post({ name: file.name, size: file.size }))).json();
+    // Another origin, so neither the session nor a cookie goes with it. fetch cannot report an upload's progress.
+    const status = await new Promise<number>((resolve) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/v1/conversations/${conversationId}/files?name=${encodeURIComponent(file.name)}`);
-      request.setRequestHeader("authorization", `Bearer ${token}`);
-      request.setRequestHeader("content-type", file.type || "application/octet-stream");
+      request.open("PUT", place.url);
       request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
-      request.onload = () => resolve({ status: request.status, text: request.responseText });
-      request.onerror = () => resolve({ status: 0, text: "" });
+      request.onload = () => resolve(request.status);
+      request.onerror = request.onabort = () => resolve(0);
+      signal?.addEventListener("abort", () => request.abort());
       request.send(file);
     });
-    let body: unknown = null;
-    try {
-      body = JSON.parse(reply.text);
-    } catch {
-      // not JSON: reported by status alone
+    signal?.throwIfAborted();
+    if (status !== 200) throw new Failure(status, null);
+    onProgress(1);
+    const until = Date.now() + CHECK_MS;
+    for (;;) {
+      try {
+        return await (await authorised(`${chat}/files`, post({ upload: place.id, name: file.name }))).json();
+      } catch (failure) {
+        // No verdict yet: the gateway says when to ask again, and asking again is safe.
+        const error = failure instanceof Failure ? failure.error : null;
+        const wait = error?.code === "assistant_unavailable" && error.retryable ? error.retry_after : null;
+        if (wait == null || Date.now() + wait * 1000 > until) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+        signal?.throwIfAborted();
+      }
     }
-    if (reply.status === 201) return body as FileBlock;
-    const error = body && typeof (body as ApiError).code === "string" ? (body as ApiError) : null;
-    if (error?.code === "session_expired" && signedIn && replay) {
-      start();
-      return upload(conversationId, file, onProgress, false);
-    }
-    throw new Failure(reply.status, error);
   }
 
   return {
@@ -179,19 +203,10 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
     async consent(body: VoiceConsent): Promise<void> {
       await authorised("/v1/voice/consent", { method: "POST", headers: JSON_TYPE, body: JSON.stringify(body) });
     },
-    /** The voice socket, open and started for the language: audio frames go in, what is heard comes back. The
-     *  token goes in its first message, never in its address. */
-    async voice(language: VoiceLanguage, place: Location = location): Promise<WebSocket> {
-      const token = await (session ?? start());
-      const socket = new WebSocket(`${place.protocol === "https:" ? "wss" : "ws"}://${place.host}/v1/voice`);
-      socket.binaryType = "arraybuffer";
-      await new Promise<void>((opened, failed) => {
-        socket.onopen = () => opened();
-        socket.onerror = () => failed(new Failure(0, null));
-      });
-      const begin: VoiceStart = { type: "start", token, language };
-      socket.send(JSON.stringify(begin));
-      return socket;
+    /** Where the visitor's browser sends one utterance: a socket at the speech service, good for a minute (M11). */
+    async listen(language: VoiceLanguage): Promise<ListenLink> {
+      const body: ListenRequest = { language };
+      return (await authorised("/v1/voice/listen", { method: "POST", headers: JSON_TYPE, body: JSON.stringify(body) })).json();
     },
     async pins(): Promise<Pin[]> {
       return ((await (await authorised("/v1/pins")).json()) as PinPage).pins;

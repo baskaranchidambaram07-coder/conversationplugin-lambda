@@ -1,9 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type FrameLocator, type Page, test } from "@playwright/test";
 
-// Voice (M11) end to end, in Chromium with a fake microphone that plays a spoken question's stand-in (gateway.config.ts)
-// through the real gateway, whose fake speech service hears a fixed question in it and speaks silence; answers come
-// from the fake PF. The browser's own recogniser is a stand-in too: Playwright's Chromium has no Google speech keys.
+// Voice (M11) end to end, in Chromium with a fake microphone that plays a spoken question's stand-in (gateway.config.ts).
+// The real gateway signs the address of the speech service's socket, here a stand-in (backend/faketranscribe.py), and
+// the chat sends its audio there itself, in AWS's event-stream frames: the stand-in hears a fixed question in it. The
+// gateway's fake speech service speaks silence; answers come from the fake PF. The browser's own recogniser is a
+// stand-in too: Playwright's Chromium has no Google speech keys.
 const HOST = "http://127.0.0.1:4174/hosts/gateway-voice.html"; // the widget w_voice
 
 async function open(page: Page): Promise<FrameLocator> {
@@ -20,6 +22,8 @@ async function serious(page: Page) {
 }
 
 test("dictation: the question is heard into the box, which the visitor checks and sends", async ({ page }) => {
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
   const chat = await open(page);
   await chat.getByRole("button", { name: "Speak your question" }).click();
 
@@ -31,6 +35,8 @@ test("dictation: the question is heard into the box, which the visitor checks an
   const box = chat.getByRole("textbox", { name: "Your question" });
   await expect(box).toHaveValue("When does the library open?", { timeout: 15_000 });
   await expect(chat.getByRole("group", { name: "Voice" })).toHaveCount(0); // it stopped by itself when the visitor did
+  // One utterance, one socket: to the speech service's stand-in (port 8320 in devstack.py), never to the gateway.
+  expect(sockets.map((address) => new URL(address).port)).toEqual(["8320"]);
   await expect(box).toBeFocused();
   await box.press("Enter"); // sent only now, by the visitor
   await expect(chat.getByRole("article").getByText("READY", { exact: true })).toBeVisible();

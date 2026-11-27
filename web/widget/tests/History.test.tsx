@@ -153,8 +153,9 @@ test("an earlier chat opens where it left off, and the next question carries on 
     t.chats,
     t.close,
   ]);
-  const sent = fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([path]) => path);
-  expect(sent).toEqual(["/v1/sessions", "/v1/conversations/c_old/messages"]); // no new chat was started
+  const sent = () => fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([path]) => path);
+  // The question goes a moment after it shows: its body is hashed first. No new chat was started.
+  await waitFor(() => expect(sent()).toEqual(["/v1/sessions", "/v1/conversations/c_old/messages"]));
   fireEvent.click(screen.getByRole("button", { name: t.chats }));
   const current = await screen.findByRole("button", { name: /When does the library open\?/ });
   expect(current.getAttribute("aria-current")).toBe("true");
