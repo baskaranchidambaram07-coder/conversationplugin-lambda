@@ -89,9 +89,10 @@ This works in every supported browser:
 - **Listening.**
   - The microphone comes first. The chat records 16 kHz 16-bit mono audio with an AudioWorklet, in 100 ms frames (3,200 bytes). A visitor may take their time over the browser's prompt, and the speech service gives up on a socket that stays silent (after about 15 seconds on Transcribe, a figure not confirmed here), so nothing is asked of the gateway or the service until the microphone is open. A refused or missing microphone asks for no link.
   - Then the chat asks the gateway for a link (`POST /v1/voice/listen`). The gateway checks who may speak, then signs the address of the speech service's own WebSocket, good for one utterance.
-  - The chat opens that socket and sends its frames there, in the service's own framing. Frames recorded while the socket was opening are kept, the last 3 seconds of them, and sent first, in order, so the visitor's first words are not lost.
+  - The chat opens that socket and sends its frames there, in the service's own framing. Frames recorded while the socket was opening are kept, the last 20 seconds of them, and sent first, in order, so the visitor's first words are not lost.
   - Partial and final text come back on the same socket. The gateway hears none of it.
-  - The end-of-speech rule runs from the first frame recorded. A visitor who has finished before the socket opens is heard as having said nothing, and can speak again.
+  - The end-of-speech rule runs from the first frame recorded, and recording stops as soon as the visitor has finished. After a quiet spell the link alone can take about 15 seconds (the database is waking), so a short question is often finished before the socket opens. It is not lost: when the socket opens, the frames kept are sent, then the frame that ends the stream, and the question is what the service hears in them.
+  - Nothing is sent that is not worth hearing. If nothing loud enough to be speech was recorded (8 seconds of silence, or Done pressed at once), or the visitor cancels (Escape, the cross, a page hidden during a conversation), listening ends with nothing heard: no socket is opened if the link is still on its way, and one that is opening is closed.
 - **Speaking.**
   - A question sent with `speak: true` makes the gateway read the answer aloud as it streams. Its speakable text is cut into pieces, each piece is synthesised (two ahead at most), and the audio comes back in the answer's own stream as `speech.audio` events, in order. The chat plays them through Web Audio.
   - Because the gateway reads only its own agent's answers, it can never become a free text-to-speech service for anyone who calls it.
@@ -142,7 +143,7 @@ sequenceDiagram
         C->>S: 100 ms audio frame
         S-->>C: partial text, shown in the box
     end
-    C->>S: an empty frame: the visitor has stopped
+    C->>S: an empty frame: the visitor has stopped (at once on opening, if they already had)
     S-->>C: final text, then the socket closes
     C->>G: sends the question with speak on
     G->>P: the question
