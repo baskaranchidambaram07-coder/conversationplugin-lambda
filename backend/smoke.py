@@ -5,7 +5,7 @@ answered by its real agent.
     cd backend && uv run python smoke.py https://….cloudfront.net w_smoke
 
 The signed-in turn signs a host token as a customer's backend would, with the smoke widget's shared secret:
-UCP_SMOKE_SECRET ("id:secret"), or else read from Secrets Manager (ucp-dev/host-secrets) with the AWS command line.
+UCP_SMOKE_SECRET ("id:secret"), or else read from Secrets Manager (ucp-dev-fn/host-secrets) with the AWS command line.
 Prints each step; exits non-zero, naming the step, at the first thing wrong. Costs three answers from the agent.
 """
 
@@ -37,7 +37,7 @@ def smoke_secret() -> tuple[str, str]:
                 "secretsmanager",
                 "get-secret-value",
                 "--secret-id",
-                "ucp-dev/host-secrets",
+                "ucp-dev-fn/host-secrets",
                 "--query",
                 "SecretString",
                 "--output",

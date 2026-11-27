@@ -11,9 +11,10 @@ locals {
   boundary = "arn:aws:iam::${data.aws_caller_identity.here.account_id}:policy/${var.name}-boundary"
   adapter  = "arn:aws:lambda:${var.region}:${var.adapter_layer.account}:layer:LambdaAdapterLayerArm64:${var.adapter_layer.version}"
 
-  # Each instance signs in to the database with a token made from its own role, never a password (database.tf).
+  # Each instance signs in to the database with a token made from its own role, never a password (database.tf),
+  # over TLS with the server's certificate checked (ucp.database).
   settings = {
-    UCP_DATABASE_URL = "postgresql+asyncpg://${local.database.user}@${local.database.host}:5432/${local.database.name}?ssl=verify-full"
+    UCP_DATABASE_URL = "postgresql+asyncpg://${local.database.user}@${local.database.host}:5432/${local.database.name}"
     UCP_DATABASE_IAM = "1"
     UCP_REGION       = var.region
     UCP_SECRETS_FROM = var.name # the secrets and the late settings, read when an instance starts (secrets.tf)

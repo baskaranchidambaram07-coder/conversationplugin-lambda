@@ -143,7 +143,8 @@ def database() -> dict | None:
 def make_database() -> None:
     """The database, if there is none yet: Aurora PostgreSQL Serverless reached over Aurora's internet access
     gateway with IAM sign-in, which pauses when idle (docs/lambda-plan.md, L3). Made here because Terraform's AWS
-    provider cannot yet make one; Terraform reads it (stack/database.tf)."""
+    provider cannot yet make one; Terraform reads it (stack/database.tf). A cluster made this way takes no name
+    for a first database, so the app uses the engine's own, `postgres`."""
     scaling = (
         f"MinCapacity=0,MaxCapacity={SETTINGS.get('database_max_capacity', 4)},"
         f"SecondsUntilAutoPause={SETTINGS.get('database_pause_seconds', 300)}"
@@ -153,7 +154,7 @@ def make_database() -> None:
         print("making the database (a few minutes)", flush=True)
         aws(
             "rds", "create-db-cluster", "--db-cluster-identifier", DATABASE, "--engine", "aurora-postgresql",
-            "--with-express-configuration", "--master-username", "ucp", "--database-name", "ucp",
+            "--with-express-configuration", "--master-username", "ucp",
             "--serverless-v2-scaling-configuration", scaling, "--tags", *tags,
         )  # fmt: skip
     aws("rds", "wait", "db-cluster-available", "--db-cluster-identifier", DATABASE)

@@ -4,6 +4,7 @@ role (docs/lambda-plan.md, L3). UCP_DATABASE_IAM=1 turns that on; the address th
 """
 
 import os
+import ssl
 from datetime import UTC, datetime
 
 from sqlalchemy import make_url
@@ -22,7 +23,10 @@ def engine(url: str, **options) -> AsyncEngine:
             creds = await aws.credentials()
             return aws.database_token(address.host, address.port or 5432, address.username, aws.region(), creds, _now())
 
-        options["connect_args"] = {**options.get("connect_args", {}), "password": token, "timeout": RESUMING}
+        # The gateway's certificate is one of AWS's own, checked against the machine's trusted authorities: the
+        # driver's "verify-full" would look for a certificate file of its own instead, and find none.
+        secured = {"password": token, "timeout": RESUMING, "ssl": ssl.create_default_context()}
+        options["connect_args"] = {**options.get("connect_args", {}), **secured}
     return create_async_engine(url, **options)
 
 

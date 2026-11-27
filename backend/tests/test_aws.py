@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import re
+import ssl
 import urllib.request
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
@@ -92,10 +93,12 @@ def test_a_database_engine_signs_in_with_a_fresh_token_only_where_that_is_turned
 
     monkeypatch.setenv("UCP_DATABASE_IAM", "1")
     monkeypatch.setenv("UCP_REGION", "eu-west-2")
-    database.engine("postgresql+asyncpg://ucp@db.example:5432/ucp?ssl=verify-full", pool_size=5)
+    database.engine("postgresql+asyncpg://ucp@db.example:5432/postgres", pool_size=5)
 
     connecting = made[1]["connect_args"]
     assert made[1]["pool_size"] == 5 and connecting["timeout"] == database.RESUMING  # long enough to wake a paused one
+    # The token travels as a password, so the server must prove who it is first.
+    assert connecting["ssl"].verify_mode == ssl.CERT_REQUIRED and connecting["ssl"].check_hostname
     token = asyncio.run(connecting["password"]())  # asyncpg calls it for each connection it opens
     assert token.startswith("db.example:5432/?Action=connect&DBUser=ucp&") and "eu-west-2%2Frds-db" in token
 
