@@ -16,7 +16,14 @@
         "history_enabled": true,
         "attachments_enabled": true,
         "voice_enabled": true,
-        "voice_languages": ["en-GB", "en-US", "en-IN", "hi-IN", "es-ES", "fr-FR"],
+        "voice_languages": [
+          "en-GB",
+          "en-US",
+          "en-IN",
+          "hi-IN",
+          "es-ES",
+          "fr-FR"
+        ],
         "browser_speech": "allowed"
       },
       "allowed_domains": [
@@ -57,95 +64,6 @@
         "messages_per_minute_per_session": 30,
         "concurrent_turns": 100
       }
-    },
-    "w_c9zhuLsRl-ycZjXQai-NIw": {
-      "tenant_id": "t_college",
-      "public": {
-        "title": "Ask the College",
-        "welcome_message": "Hello. This is a sample of the College's assistant. Ask about accommodation, events or the library.",
-        "suggested_prompts": [
-          "When does the library open?",
-          "How do I book a guest room?"
-        ],
-        "ai_notice": "AI assistant. It can make mistakes.",
-        "brand_color": "#2B241F",
-        "logo_url": null,
-        "color_scheme": "auto",
-        "launcher_position": "bottom-right",
-        "history_enabled": true,
-        "attachments_enabled": true,
-        "voice_enabled": true,
-        "voice_languages": ["en-GB", "en-US", "en-IN", "hi-IN", "es-ES", "fr-FR"],
-        "browser_speech": "allowed"
-      },
-      "allowed_domains": [
-        "${UCP_SAMPLES_ORIGIN}"
-      ],
-      "sign_in": "both",
-      "agent_profile": "pf-staging",
-      "identity": {
-        "provider": "college-portal",
-        "issuer": "college-sandbox",
-        "secret": "college"
-      }
-    },
-    "w_-4EBjdqZa20K7ZKx5s_Dcg": {
-      "tenant_id": "t_college_demo",
-      "public": {
-        "title": "Ask the College",
-        "welcome_message": "Hello. This is a sample of the College's assistant. Ask about accommodation, events or the library.",
-        "suggested_prompts": [
-          "When does the library open?",
-          "How do I book a guest room?"
-        ],
-        "ai_notice": "AI assistant. It can make mistakes.",
-        "brand_color": "#2B241F",
-        "logo_url": null,
-        "color_scheme": "auto",
-        "launcher_position": "bottom-right",
-        "history_enabled": true,
-        "attachments_enabled": true,
-        "voice_enabled": true,
-        "voice_languages": ["en-GB", "en-US", "en-IN", "hi-IN", "es-ES", "fr-FR"],
-        "browser_speech": "allowed"
-      },
-      "allowed_domains": [
-        "${UCP_SAMPLES_ORIGIN}"
-      ],
-      "sign_in": "signed_in",
-      "agent_profile": "pf-staging",
-      "identity": {
-        "provider": "sample-demo",
-        "issuer": "https://demo.ucp.invalid",
-        "audience": "ucp-demo",
-        "secret": "demo"
-      }
-    },
-    "w_KPBdCU6D_S6H6hwY_uN-ZA": {
-      "tenant_id": "t_scl",
-      "public": {
-        "title": "Ask SCL",
-        "welcome_message": "Hello. Ask about supply chain and fleet operations.",
-        "suggested_prompts": [
-          "How can we cut empty miles in our fleet?",
-          "What drives a low on-time delivery rate?"
-        ],
-        "ai_notice": "AI assistant. It can make mistakes.",
-        "brand_color": "#7C3AED",
-        "logo_url": null,
-        "color_scheme": "dark",
-        "launcher_position": "bottom-right",
-        "history_enabled": true,
-        "attachments_enabled": true,
-        "voice_enabled": true,
-        "voice_languages": ["en-GB", "en-US", "en-IN", "hi-IN", "es-ES", "fr-FR"],
-        "browser_speech": "allowed"
-      },
-      "allowed_domains": [
-        "https://supplychain.dx57bapd1nc23.amplifyapp.com"
-      ],
-      "sign_in": "anonymous",
-      "agent_profile": "pf-staging"
     }
   }
 }
