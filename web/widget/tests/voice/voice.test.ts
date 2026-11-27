@@ -112,6 +112,7 @@ const SOUND =
 const END =
   "0000006800000058a9d03a230d3a636f6e74656e742d747970650700186170706c69636174696f6e2f6f637465742d73747265616d" +
   "0b3a6576656e742d7479706507000a417564696f4576656e740d3a6d6573736167652d747970650700056576656e745cc64095";
+const sound = (n: number) => hex(frame(AUDIO, Uint8Array.of(n))); // one frame of audio, told apart by its one byte
 
 /** The speech service's socket, as far as listening uses it; the methods after close() are the service's side. */
 class Socket {
@@ -288,20 +289,104 @@ test("the microphone comes first: refused or missing, no link is asked for, and 
   expect(stopped.track.stop).toHaveBeenCalled();
 });
 
-test("words spoken while the socket opens are sent in order as soon as it does: the last three seconds of them", async () => {
-  const sound = (n: number) => hex(frame(AUDIO, Uint8Array.of(n)));
+test("words spoken while the socket opens are sent in order as soon as it does: the last twenty seconds of them", async () => {
   const { speak, connected } = studio();
   await settle(); // the microphone is open, the socket is still opening
-  for (let n = 0; n < 35; n++) speak(0.2, Uint8Array.of(n));
+  for (let n = 0; n < 205; n++) speak(0.2, Uint8Array.of(n));
   expect(Socket.opened[0]!.sent).toEqual([]);
 
   const socket = await connected();
-  expect(socket.sent).toEqual(Array.from({ length: 30 }, (_, n) => sound(n + 5))); // the first half second is dropped
-  speak(0.2, Uint8Array.of(35));
-  expect(socket.sent.slice(30)).toEqual([sound(35)]); // and what follows goes at once, after them
+  expect(socket.sent).toEqual(Array.from({ length: 200 }, (_, n) => sound(n + 5))); // the first half second is dropped
+  speak(0.2, Uint8Array.of(205));
+  expect(socket.sent.slice(200)).toEqual([sound(205)]); // and what follows goes at once, after them
 });
 
-test("a socket lost early keeps what was heard, a microphone that stops is said to be lost, and stopping early hears nothing", async () => {
+test("a question finished before the socket opens is still heard: its frames, then the ending frame, once it opens", async () => {
+  const heardLate = async (stop: (early: ReturnType<typeof studio>) => void) => {
+    const early = studio();
+    await settle(); // the microphone is open; the socket, after a quiet spell, is many seconds away
+    for (let n = 0; n < 3; n++) early.speak(0.2, Uint8Array.of(n));
+    stop(early);
+    expect(early.track.stop).toHaveBeenCalled(); // the microphone is let go as soon as the visitor has finished
+    const socket = await early.connected();
+    const sent = [...socket.sent];
+    socket.hear(["When does the library open?", false]);
+    socket.close();
+    return [await early.listening.result, early.heard, sent];
+  };
+  const question = "When does the library open?";
+
+  // The visitor pressed Done.
+  expect(await heardLate((early) => early.listening.finish())).toEqual([question, [question], [sound(0), sound(1), sound(2), END]]);
+  // The visitor stopped speaking: 0.8 s of quiet, all of it kept too.
+  const quiet = Array.from({ length: 8 }, (_, n) => 100 + n);
+  expect(await heardLate((early) => quiet.forEach((n) => early.speak(0.003, Uint8Array.of(n))))).toEqual([
+    question,
+    [question],
+    [sound(0), sound(1), sound(2), ...quiet.map(sound), END],
+  ]);
+});
+
+test("a cancel before the socket opens discards what was said and leaves nothing open", async () => {
+  const opening = studio();
+  await settle();
+  for (let n = 0; n < 3; n++) opening.speak();
+  opening.listening.cancel();
+  const pending = Socket.opened[0]!;
+  expect([pending.readyState, opening.track.stop.mock.calls.length > 0]).toEqual([3, true]); // closed and let go at once
+  pending.onerror?.(); // as a browser reports a socket closed before it opened
+  expect(await opening.listening.result).toBe("");
+  expect(pending.sent).toEqual([]);
+
+  const changed = studio(); // Done, then a change of mind
+  await settle();
+  for (let n = 0; n < 3; n++) changed.speak();
+  changed.listening.finish();
+  changed.listening.cancel();
+  Socket.opened[0]!.accept();
+  expect(await changed.listening.result).toBe("");
+  expect(Socket.opened[0]!.sent).toEqual([]);
+
+  let give = () => {};
+  const waiting = studio(() => new Promise<typeof LINK>((answer) => (give = () => answer(LINK)))); // the link is on its way
+  await settle();
+  for (let n = 0; n < 3; n++) waiting.speak();
+  waiting.listening.cancel();
+  give();
+  expect(await waiting.listening.result).toBe("");
+  expect([Socket.opened.length, waiting.track.stop.mock.calls.length > 0]).toEqual([0, true]); // its address is never opened
+});
+
+test("silence before the socket opens asks the speech service for nothing", async () => {
+  const silent = (early: ReturnType<typeof studio>) => {
+    for (let frames = 0; frames < 80; frames++) early.speak(0.003); // nothing said in 8 seconds
+  };
+
+  const opening = studio(); // the socket is opening: it is closed, with nothing sent
+  await settle();
+  silent(opening);
+  Socket.opened[0]!.accept();
+  expect(await opening.listening.result).toBe("");
+  expect([Socket.opened[0]!.sent, Socket.opened[0]!.readyState]).toEqual([[], 3]);
+
+  let give = () => {};
+  const waiting = studio(() => new Promise<typeof LINK>((answer) => (give = () => answer(LINK)))); // the link is on its way
+  await settle();
+  silent(waiting);
+  give();
+  expect(await waiting.listening.result).toBe("");
+  expect(Socket.opened).toEqual([]); // no socket is opened for it
+
+  const done = studio(); // Done pressed with nothing said
+  await settle();
+  done.speak(0.003);
+  done.listening.finish();
+  Socket.opened[0]!.accept();
+  expect(await done.listening.result).toBe("");
+  expect(Socket.opened[0]!.sent).toEqual([]);
+});
+
+test("a socket lost early keeps what was heard, and a microphone that stops is said to be lost", async () => {
   const dropped = studio();
   const socket = await dropped.connected();
   socket.hear(["When does", true]);
@@ -317,28 +402,11 @@ test("a socket lost early keeps what was heard, a microphone that stops is said 
   open.close();
   expect(await unplugged.listening.result.catch((problem: Error) => problem.message)).toBe("lost");
 
-  const gone = studio(); // unplugged before the socket has opened: said the same way
+  const gone = studio(); // unplugged before the socket has opened: said the same way, and nothing is sent
   await settle();
+  for (let n = 0; n < 3; n++) gone.speak();
   gone.track.unplug();
   Socket.opened[0]!.accept();
   expect(await gone.listening.result.catch((problem: Error) => problem.message)).toBe("lost");
-
-  // Stopped while the socket was still opening: nothing was heard, nothing is sent, and what was opened is closed.
-  const stoppedEarly = async (stop: (early: ReturnType<typeof studio>) => void, opens: (pending: Socket) => void) => {
-    const early = studio();
-    await settle();
-    early.speak();
-    stop(early);
-    const pending = Socket.opened[0]!;
-    opens(pending);
-    return [await early.listening.result, pending.sent, pending.readyState, early.track.stop.mock.calls.length > 0];
-  };
-  const accepted = (pending: Socket) => pending.accept();
-  expect(await stoppedEarly((early) => early.listening.finish(), accepted)).toEqual(["", [], 3, true]);
-  expect(await stoppedEarly((early) => early.listening.cancel(), (pending) => pending.onerror?.())).toEqual(["", [], 3, true]);
-  const quiet = (early: ReturnType<typeof studio>) => {
-    for (let frames = 0; frames < 2; frames++) early.speak();
-    for (let frames = 0; frames < 8; frames++) early.speak(0.003); // the visitor had already said it all and stopped
-  };
-  expect(await stoppedEarly(quiet, accepted)).toEqual(["", [], 3, true]);
+  expect(Socket.opened[0]!.sent).toEqual([]);
 });

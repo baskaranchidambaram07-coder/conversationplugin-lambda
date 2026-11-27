@@ -137,18 +137,20 @@ async function capture(context: AudioContext, onFrame: (pcm: ArrayBuffer, level:
 const KINDS: Partial<Record<ApiError["code"], VoiceProblem["kind"]>> = { rate_limited: "busy", session_expired: "ended" };
 const AUDIO = { ":content-type": "application/octet-stream", ":event-type": "AudioEvent", ":message-type": "event" };
 const HEARD_CHARACTERS = 4000; // as long as a question may be
-const EARLY_FRAMES = 30; // the 3 seconds of audio kept while the socket opens
+const EARLY_FRAMES = 200; // the 20 seconds of audio kept while the socket opens: a whole short question
 
 type Result = { Alternatives?: { Transcript?: string }[]; IsPartial?: boolean };
 
 /** Hears one utterance at the speech service (docs/lambda-plan.md, 3.2): the gateway signs the socket's address, the
  *  audio goes there in AWS's event-stream frames, and what was heard comes back the same way. The microphone starts
  *  first: the service gives up on a socket that stays silent, and a visitor may take their time over the browser's
- *  prompt. */
+ *  prompt. The socket can take many seconds to open after a quiet spell, so what is said meanwhile is kept and sent
+ *  when it does, even if the visitor has finished speaking by then. */
 export function listenWithService(api: Api, context: AudioContext, options: Options): Listening {
   let socket: WebSocket | null = null;
   let stopCapture = () => {};
-  let finished = false;
+  let finished = false; // the visitor has stopped speaking: no more is captured
+  let cancelled = false; // and wants none of it kept
   let lost = false;
   let early: ArrayBuffer[] | null = []; // captured before the socket opened, oldest first; null once they are sent
   const endpoint = new Endpointer();
@@ -157,9 +159,12 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
     if (finished) return;
     finished = true;
     stopCapture();
-    // An empty audio event ends the stream: the service sends its last words, then closes the socket.
+    // An empty audio event ends the stream: the service sends its last words, then closes the socket. Before the
+    // socket has opened, it follows the frames kept until then.
     if (socket?.readyState === WebSocket.OPEN) socket.send(frame(AUDIO, new Uint8Array()));
   };
+  // Nothing to send or to wait for: cancelled, the microphone gone, or stopped before anything was said.
+  const nothing = () => cancelled || lost || (finished && !endpoint.spoke);
 
   const result = (async () => {
     stopCapture = await capture(
@@ -169,7 +174,7 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
         if (finished) return;
         if (!early) {
           if (socket?.readyState === WebSocket.OPEN) socket.send(frame(AUDIO, new Uint8Array(pcm)));
-        } else if (early.push(pcm) > EARLY_FRAMES) early.shift(); // only the latest are worth sending late
+        } else if (early.push(pcm) > EARLY_FRAMES) early.shift();
         if (endpoint.push(level, 100)) finish();
       },
       () => {
@@ -178,7 +183,7 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
       },
     );
     try {
-      if (finished) return ""; // stopped while the microphone was starting
+      if (nothing()) return ""; // stopped while the microphone was starting: no link is asked for
       let link: ListenLink;
       try {
         link = await api.listen(options.language);
@@ -186,16 +191,17 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
         const code = failure instanceof Failure ? failure.error?.code : undefined;
         throw new VoiceProblem((code && KINDS[code]) || "unavailable");
       }
-      if (finished) return "";
+      if (nothing()) return "";
       const open = (socket = new WebSocket(link.url));
       open.binaryType = "arraybuffer";
       await new Promise<void>((opened, refused) => {
         open.onopen = () => opened();
-        open.onerror = () => (finished ? opened() : refused(new VoiceProblem("unavailable")));
+        open.onerror = () => (nothing() ? opened() : refused(new VoiceProblem("unavailable")));
       });
-      if (finished) return ""; // stopped before anything could be sent
+      if (nothing()) return "";
       for (const pcm of early ?? []) open.send(frame(AUDIO, new Uint8Array(pcm)));
       early = null;
+      if (finished) open.send(frame(AUDIO, new Uint8Array())); // the visitor had already finished: that was all of it
       return await new Promise<string>((resolve, reject) => {
         const done: string[] = []; // the finished stretches of speech, in the order they came
         let partial = ""; // the stretch still being spoken
@@ -230,14 +236,14 @@ export function listenWithService(api: Api, context: AudioContext, options: Opti
     }
   })().then((heard) => {
     if (lost) throw new VoiceProblem("lost"); // whether or not the socket had opened by then
-    return heard;
+    return cancelled ? "" : heard;
   });
 
   return {
     result,
     finish,
     cancel() {
-      finished = true;
+      cancelled = finished = true;
       stopCapture();
       socket?.close();
     },

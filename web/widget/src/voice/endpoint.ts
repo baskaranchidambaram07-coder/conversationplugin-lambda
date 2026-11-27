@@ -3,7 +3,7 @@
 /** Loud means over 2.5 times the quietest frame so far, and never under 1.5% of full scale. */
 export class Endpointer {
   private floor = 0.01;
-  private spoke = false;
+  spoke = false; // whether anything loud enough to be speech has been heard yet
   private loudFor = 0;
   private quietFor = 0;
   private elapsed = 0;
