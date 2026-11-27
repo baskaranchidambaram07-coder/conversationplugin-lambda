@@ -115,9 +115,11 @@ async def test_the_gateways_address_shows_a_test_page_only_where_a_widget_is_nam
 
     assert page.status_code == 200 and page.headers["cache-control"] == "no-cache"
     assert '<script async src="https://chat.example/loader.js" data-widget-id="w_trial"></script>' in page.text
-    # The console's page check finds the tag there, as it would on a customer's page.
-    found = install.checks("https://chat.example/", {}, page.text, "w_trial", "https://chat.example")
-    assert all(check["ok"] for check in found)
+    # The console's page check passes it, headers and all: the page's own policy lets the chat in, where the
+    # policy every other reply carries would stop the loader.
+    found = install.checks("https://chat.example/", dict(page.headers), page.text, "w_trial", "https://chat.example")
+    assert [check["check"] for check in found if not check["ok"]] == []
+    assert "script-src https://chat.example;" in page.headers["content-security-policy"]
 
 
 @pytest.mark.parametrize(

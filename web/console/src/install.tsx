@@ -96,11 +96,17 @@ export function Install(props: {
 }) {
   const { widgetId, gateway, document, state, readOnly, saving, saved, trouble, onSites, onContinue } = props;
   const [page, setPage] = useState("");
+  const [picked, setPicked] = useState<string | null>(null); // a site, or "" for another page; null until chosen
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [language, setLanguage] = useState<keyof typeof LANGUAGES>("Node");
   const tabs = useId();
   const sites = document.allowed_domains;
+  // The check offers each named site's front page, so its address is not typed twice. A starred site names no one
+  // page, and the code may be on an inner page only: those are typed, as "another page".
+  const named = sites.filter((site) => !site.includes("*"));
+  const choice = picked !== null && (picked === "" || named.includes(picked)) ? picked : (named[0] ?? "");
+  const address = choice ? `${choice}/` : page.trim();
 
   const loader = `<script async src="${gateway}/loader.js"></script>`;
   const signedIn = document.sign_in !== "anonymous" && document.identity;
@@ -110,7 +116,7 @@ export function Install(props: {
   async function check() {
     setChecking(true);
     try {
-      setChecks((await call<{ checks: Check[] }>("POST", `/widgets/${widgetId}/install-check`, { page: page.trim() })).checks);
+      setChecks((await call<{ checks: Check[] }>("POST", `/widgets/${widgetId}/install-check`, { page: address })).checks);
     } catch {
       setChecks([{ check: "page", ok: false, detail: t.checkFailed }]);
     } finally {
@@ -119,6 +125,11 @@ export function Install(props: {
   }
 
   const found = checks && verdict(checks, state !== "setup");
+  const checkButton = (
+    <button type="button" className="secondary" disabled={!address || checking} onClick={() => void check()}>
+      {checking ? t.checking : t.check}
+    </button>
+  );
 
   return (
     <div className="editor install">
@@ -200,25 +211,50 @@ export function Install(props: {
           <section>
             <h3>{t.checkTitle}</h3>
             <p className="hint">{t.checkHint}</p>
-            <Field label={t.pageAddress}>
-              {(id) => (
-                <div className="inline">
-                  <input
-                    id={id}
-                    type="url"
-                    inputMode="url"
-                    spellCheck={false}
-                    placeholder={sites[0] ? `${sites[0].replace("*.", "www.")}/` : "https://"}
-                    value={page}
-                    onChange={(event) => setPage(event.target.value)}
-                    onKeyDown={(event) => event.key === "Enter" && page.trim() && !checking && void check()}
-                  />
-                  <button type="button" className="secondary" disabled={!page.trim() || checking} onClick={() => void check()}>
-                    {checking ? t.checking : t.check}
-                  </button>
-                </div>
-              )}
-            </Field>
+            {named.length > 0 && (
+              <fieldset>
+                <legend>{t.pageToCheck}</legend>
+                <ul className="choices">
+                  {[...named, ""].map((site) => (
+                    <li key={site} className={choice === site ? "chosen" : undefined}>
+                      <label>
+                        <input
+                          type="radio"
+                          name={`${tabs}-page`}
+                          checked={choice === site}
+                          onChange={() => {
+                            setPicked(site);
+                            setChecks(null); // what was found belongs to the page checked before
+                          }}
+                        />
+                        {site ? <code>{site}/</code> : <span>{t.anotherPage}</span>}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            )}
+            {choice ? (
+              <div className="inline">{checkButton}</div>
+            ) : (
+              <Field label={t.pageAddress} hint={named.length > 0 ? t.pageAddressHint : undefined}>
+                {(id) => (
+                  <div className="inline">
+                    <input
+                      id={id}
+                      type="url"
+                      inputMode="url"
+                      spellCheck={false}
+                      placeholder={sites[0] ? `${sites[0].replace("*.", "www.")}/` : "https://"}
+                      value={page}
+                      onChange={(event) => setPage(event.target.value)}
+                      onKeyDown={(event) => event.key === "Enter" && address && !checking && void check()}
+                    />
+                    {checkButton}
+                  </div>
+                )}
+              </Field>
+            )}
             <div className="checked" aria-live="polite">
               {checks && found && (
                 <>

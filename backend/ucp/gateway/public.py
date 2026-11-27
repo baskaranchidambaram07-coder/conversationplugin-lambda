@@ -109,7 +109,14 @@ def files(web_dir: Path, test_page_widget: str | None = None) -> APIRouter:
         async def test_page(request: Request) -> Response:
             ours = request.app.state.public_origin or f"{request.url.scheme}://{request.url.netloc}"
             page = TEST_PAGE.format(origin=escape(ours), widget_id=escape(test_page_widget))
-            return Response(page, media_type="text/html; charset=utf-8", headers={"cache-control": "no-cache"})
+            # Without a policy of its own the page would get the API's, which lets nothing run. It takes what the
+            # console tells a site with a content policy to add, and its own style.
+            policy = (
+                f"default-src 'none'; script-src {ours}; frame-src {ours}; connect-src {ours}; img-src {ours}; "
+                "style-src 'unsafe-inline'; frame-ancestors 'none'"
+            )
+            headers = {"content-security-policy": policy, "cache-control": "no-cache"}
+            return Response(page, media_type="text/html; charset=utf-8", headers=headers)
 
     @pages.get("/embed/{widget_id}")
     async def embed(widget_id: Id, request: Request) -> Response:

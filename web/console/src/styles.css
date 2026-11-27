@@ -1425,6 +1425,13 @@ legend {
   font-size: 14px;
 }
 
+/* An address as a choice: sized as in the list of sites, and broken anywhere on a narrow screen. */
+.choices code {
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .choices output {
   color: var(--muted);
   font-size: 14px;

@@ -250,8 +250,10 @@ test("the look is edited beside the chat itself, which shows each change at once
   // The assistant's picture: even an SVG with only a viewBox goes up as a 256 px square of plain pixels, and the
   // preview shows it at once.
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#1F6F5C"/></svg>';
+  await expect(page.getByText("Used when there is no assistant picture.")).toBeVisible(); // what the logo is for
   await page.getByLabel("Assistant picture").setInputFiles({ name: "eva.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
   await expect(page.getByRole("button", { name: "Remove" })).toBeVisible();
+  await expect(page.getByText("Not used while there is an assistant picture")).toBeVisible(); // the picture takes the logo's place
   const picture = chat.locator(".head .mark img");
   await expect(picture).toHaveAttribute("src", /^\/v1\/images\/[0-9a-f]{64}$/);
   await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(256);
@@ -306,6 +308,14 @@ test("the install code is filled in for the widget, a page of the site is checke
   await page.getByText("If your site has a content security policy").click();
   await expect(page.getByText("script-src http://localhost:8200")).toBeVisible();
 
+  // Each named site's front page is offered, the first already chosen, so a site's address is never typed twice.
+  await expect(page.getByRole("radio", { name: "http://127.0.0.1:4174/" })).toBeChecked();
+  await expect(page.getByLabel("Page address")).toHaveCount(0);
+  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await expect(page.getByText("Does the page answer? No: the page answered with status 404")).toBeVisible(); // the test site has no front page
+
+  await page.getByRole("radio", { name: "Another page" }).check();
+  await expect(page.getByText("Does the page answer?")).toHaveCount(0); // what was found went with the page it was about
   const address = page.getByLabel("Page address");
   await address.fill("http://127.0.0.1:4174/hosts/gateway.html");
   await page.getByRole("button", { name: "Check", exact: true }).click();
@@ -476,6 +486,7 @@ test("a widget that is not live says so on every page, and the page check says t
   await expect(standing(page)).toContainText("Not live");
   await expect(standing(page)).toContainText("Everything is set, but visitors cannot see the assistant until you publish it.");
   await expect(page.getByText("This code shows nothing by itself. The assistant appears on your pages only after you publish")).toBeVisible();
+  await page.getByRole("radio", { name: "Another page" }).check();
   await page.getByLabel("Page address").fill("http://127.0.0.1:4174/hosts/plain.html");
   await page.getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.getByText("Is the widget live for this site? No: this widget is not live yet; publish it on Go live")).toBeVisible();
@@ -502,6 +513,7 @@ test("a widget that is not live says so on every page, and the page check says t
   await expect(standing(page)).toContainText("Visitors see version 1, with your latest settings.");
   await stop(page, "Sites and install").click();
   await expect(page.getByText("This code shows nothing by itself.")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Another page" }).check();
   await page.getByLabel("Page address").fill("http://127.0.0.1:4174/hosts/plain.html");
   await page.getByRole("button", { name: "Check", exact: true }).click();
   await expect(page.getByText("Is the widget live for this site? Yes")).toBeVisible();

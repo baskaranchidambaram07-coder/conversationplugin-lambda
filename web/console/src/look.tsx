@@ -226,7 +226,7 @@ export function LookEditor(props: {
             </div>
           )}
         </Field>
-        <Field label={t.logo} hint={t.logoHint}>
+        <Field label={t.logo} hint={value.avatar ? t.logoUnused : t.logoHint}>
           {(id) => (
             <input
               id={id}
