@@ -78,11 +78,16 @@ test("a blocked microphone, or none, is explained in plain words, and typing sti
     const kind = sessionStorage.getItem("refuse") ?? "NotAllowedError";
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("refused", kind));
   });
+  const links: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/v1/voice/listen")) links.push(request.url());
+  });
   const chat = await open(page);
   await chat.getByRole("button", { name: "Speak your question" }).click();
   await chat.getByRole("button", { name: "Continue" }).click();
   const said = chat.getByRole("group", { name: "Voice" }).getByRole("status");
   await expect(said).toHaveText("The microphone is blocked. Allow it for this site in your browser's settings, then try again.");
+  expect(links).toEqual([]); // the microphone is asked for first: refused, no link to the speech service is asked for
   await chat.getByRole("button", { name: "Cancel" }).click();
 
   const box = chat.getByRole("textbox", { name: "Your question" });

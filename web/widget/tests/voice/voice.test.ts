@@ -98,12 +98,13 @@ test("the player reads pieces in order: clips through Web Audio, pieces without 
   vi.unstubAllGlobals();
 });
 
-// Listening with the speech service (docs/lambda-plan.md, 3.2): the gateway gives the socket's address, the chat
-// speaks to the service itself, in AWS's event-stream frames.
+// Listening with the speech service (docs/lambda-plan.md, 3.2): the microphone first, then the gateway gives the
+// socket's address, and the chat speaks to the service itself, in AWS's event-stream frames.
 
 const LINK = { url: "wss://speech.example/stream-transcription-websocket?X-Amz-Signature=abc", expires_in: 60 };
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+const AUDIO = { ":content-type": "application/octet-stream", ":event-type": "AudioEvent", ":message-type": "event" };
 // The frames the gateway's own test holds: audio 01 02, and the empty audio event that ends a stream.
 const SOUND =
   "0000006a00000058d31069430d3a636f6e74656e742d747970650700186170706c69636174696f6e2f6f637465742d73747265616d" +
@@ -151,8 +152,9 @@ class Socket {
   }
 }
 
-/** A microphone, Web Audio and the speech service, as far as listening uses them. `speak` is one 100 ms frame. */
-function studio(link: () => Promise<typeof LINK> = async () => LINK) {
+/** A microphone, Web Audio and the speech service, as far as listening uses them. `speak` is one 100 ms frame.
+ *  `microphone` is the browser's answer to being asked for one: the stream it is handed, by default. */
+function studio(link: () => Promise<typeof LINK> = async () => LINK, microphone = async (stream: object): Promise<object> => stream) {
   Socket.opened = [];
   const track = { stop: vi.fn(), unplug: () => {}, addEventListener: (_: string, ended: () => void) => void (track.unplug = ended) };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
@@ -167,12 +169,12 @@ function studio(link: () => Promise<typeof LINK> = async () => LINK) {
   } as unknown as AudioContext;
   vi.stubGlobal("WebSocket", Socket);
   vi.stubGlobal("AudioWorkletNode", class { constructor() { return piece; } });
-  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => microphone(stream) } });
   const api = { listen: vi.fn(link) };
   const heard: string[] = [];
   const listening = listenWithService(api as unknown as Api, context, { language: "en-GB", onText: (text) => heard.push(text) });
   const speak = (level = 0.2, pcm = Uint8Array.of(1, 2)) => port.onmessage?.({ data: { pcm: pcm.buffer, level } });
-  /** The socket once the service has accepted it and the microphone is open. */
+  /** The socket once the microphone is open and the service has accepted it. */
   const connected = async () => {
     await settle();
     const socket = Socket.opened[0]!;
@@ -224,40 +226,88 @@ test("listening ends itself when the visitor stops speaking, and what was heard 
 });
 
 test("the speech service's refusals, and frames that are not its own, are problems the chat has words for", async () => {
+  // Each ends with the problem, the microphone let go and the socket closed.
   const after = async (act: (socket: Socket) => void) => {
-    const { listening, connected } = studio();
-    act(await connected());
-    return listening.result.catch((problem: Error) => problem.message);
-  };
-  expect(await after((socket) => socket.refuse("LimitExceededException"))).toBe("busy");
-  expect(await after((socket) => socket.refuse("BadRequestException"))).toBe("unavailable");
-  expect(await after((socket) => socket.onmessage?.({ data: Uint8Array.of(0, 0, 0, 16, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8).buffer }))).toBe("unavailable");
-  expect(await after((socket) => socket.say({ ":event-type": "TranscriptEvent", ":message-type": "event" }, "not JSON"))).toBe("unavailable");
-
-  const refused = async (failure: Failure) => {
-    const { listening } = studio(async () => Promise.reject(failure));
+    const { listening, connected, track } = studio();
+    const socket = await connected();
+    act(socket);
     const problem = await listening.result.catch((found: Error) => found.message);
-    return [problem, Socket.opened.length];
+    return [problem, track.stop.mock.calls.length > 0, socket.readyState];
+  };
+  expect(await after((socket) => socket.refuse("LimitExceededException"))).toEqual(["busy", true, 3]);
+  expect(await after((socket) => socket.refuse("BadRequestException"))).toEqual(["unavailable", true, 3]);
+  expect(await after((socket) => socket.onmessage?.({ data: Uint8Array.of(0, 0, 0, 16, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8).buffer }))).toEqual(["unavailable", true, 3]);
+  expect(await after((socket) => socket.say({ ":event-type": "TranscriptEvent", ":message-type": "event" }, "not JSON"))).toEqual(["unavailable", true, 3]);
+
+  // A link the gateway refuses: no socket is opened, and the microphone, already open, is let go.
+  const refused = async (failure: Failure) => {
+    const { listening, track } = studio(async () => Promise.reject(failure));
+    const problem = await listening.result.catch((found: Error) => found.message);
+    return [problem, Socket.opened.length, track.stop.mock.calls.length > 0];
   };
   const error = (code: string) => ({ code, message: "gateway words", retryable: false, retry_after: null, reference: "r_1" }) as Failure["error"];
-  expect(await refused(new Failure(429, error("rate_limited")))).toEqual(["busy", 0]);
-  expect(await refused(new Failure(401, error("session_expired")))).toEqual(["ended", 0]);
-  expect(await refused(new Failure(403, error("forbidden")))).toEqual(["unavailable", 0]);
-  expect(await refused(new Failure(503, error("assistant_unavailable")))).toEqual(["unavailable", 0]);
-  expect(await refused(new Failure(0, null))).toEqual(["unavailable", 0]);
+  expect(await refused(new Failure(429, error("rate_limited")))).toEqual(["busy", 0, true]);
+  expect(await refused(new Failure(401, error("session_expired")))).toEqual(["ended", 0, true]);
+  expect(await refused(new Failure(403, error("forbidden")))).toEqual(["unavailable", 0, true]);
+  expect(await refused(new Failure(503, error("assistant_unavailable")))).toEqual(["unavailable", 0, true]);
+  expect(await refused(new Failure(0, null))).toEqual(["unavailable", 0, true]);
 
-  const { listening } = studio();
+  const { listening, track } = studio();
   await settle();
   Socket.opened[0]!.onerror?.(); // the service turned the socket away
   expect(await listening.result.catch((problem: Error) => problem.message)).toBe("unavailable");
+  expect(track.stop).toHaveBeenCalled();
 });
 
-test("a socket lost early keeps what was heard, a microphone that stops is said to be lost, and a cancel keeps nothing open", async () => {
+test("the microphone comes first: refused or missing, no link is asked for, and none while its prompt is up", async () => {
+  const without = async (name: string) => {
+    const { api, listening } = studio(undefined, async () => Promise.reject(new DOMException("refused", name)));
+    const problem = await listening.result.catch((found: Error) => found.message);
+    return [problem, api.listen.mock.calls.length, Socket.opened.length];
+  };
+  expect(await without("NotAllowedError")).toEqual(["denied", 0, 0]);
+  expect(await without("NotFoundError")).toEqual(["no-microphone", 0, 0]);
+
+  let allow = () => {};
+  const prompt = (stream: object) => new Promise<object>((answer) => (allow = () => answer(stream)));
+  const asked = studio(undefined, prompt);
+  await settle();
+  expect([asked.api.listen.mock.calls.length, Socket.opened.length]).toEqual([0, 0]); // however long the visitor takes
+  allow();
+  const socket = await asked.connected();
+  expect(asked.api.listen).toHaveBeenCalledTimes(1);
+  asked.speak();
+  expect(socket.sent).toEqual([SOUND]);
+
+  const stopped = studio(undefined, prompt); // stopped at the prompt, then allowed: nothing was heard or asked for
+  await settle();
+  stopped.listening.finish();
+  allow();
+  expect(await stopped.listening.result).toBe("");
+  expect([stopped.api.listen.mock.calls.length, Socket.opened.length]).toEqual([0, 0]);
+  expect(stopped.track.stop).toHaveBeenCalled();
+});
+
+test("words spoken while the socket opens are sent in order as soon as it does: the last three seconds of them", async () => {
+  const sound = (n: number) => hex(frame(AUDIO, Uint8Array.of(n)));
+  const { speak, connected } = studio();
+  await settle(); // the microphone is open, the socket is still opening
+  for (let n = 0; n < 35; n++) speak(0.2, Uint8Array.of(n));
+  expect(Socket.opened[0]!.sent).toEqual([]);
+
+  const socket = await connected();
+  expect(socket.sent).toEqual(Array.from({ length: 30 }, (_, n) => sound(n + 5))); // the first half second is dropped
+  speak(0.2, Uint8Array.of(35));
+  expect(socket.sent.slice(30)).toEqual([sound(35)]); // and what follows goes at once, after them
+});
+
+test("a socket lost early keeps what was heard, a microphone that stops is said to be lost, and stopping early hears nothing", async () => {
   const dropped = studio();
   const socket = await dropped.connected();
   socket.hear(["When does", true]);
   socket.close();
   expect(await dropped.listening.result).toBe("When does");
+  expect(dropped.track.stop).toHaveBeenCalled();
 
   const unplugged = studio();
   const open = await unplugged.connected();
@@ -267,11 +317,28 @@ test("a socket lost early keeps what was heard, a microphone that stops is said 
   open.close();
   expect(await unplugged.listening.result.catch((problem: Error) => problem.message)).toBe("lost");
 
-  const early = studio(); // stopped while the socket was still opening: nothing was heard, and no microphone is opened
+  const gone = studio(); // unplugged before the socket has opened: said the same way
   await settle();
-  early.listening.cancel();
-  Socket.opened[0]!.onerror?.();
-  expect(await early.listening.result).toBe("");
-  expect(early.track.stop).not.toHaveBeenCalled();
-  expect((navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
+  gone.track.unplug();
+  Socket.opened[0]!.accept();
+  expect(await gone.listening.result.catch((problem: Error) => problem.message)).toBe("lost");
+
+  // Stopped while the socket was still opening: nothing was heard, nothing is sent, and what was opened is closed.
+  const stoppedEarly = async (stop: (early: ReturnType<typeof studio>) => void, opens: (pending: Socket) => void) => {
+    const early = studio();
+    await settle();
+    early.speak();
+    stop(early);
+    const pending = Socket.opened[0]!;
+    opens(pending);
+    return [await early.listening.result, pending.sent, pending.readyState, early.track.stop.mock.calls.length > 0];
+  };
+  const accepted = (pending: Socket) => pending.accept();
+  expect(await stoppedEarly((early) => early.listening.finish(), accepted)).toEqual(["", [], 3, true]);
+  expect(await stoppedEarly((early) => early.listening.cancel(), (pending) => pending.onerror?.())).toEqual(["", [], 3, true]);
+  const quiet = (early: ReturnType<typeof studio>) => {
+    for (let frames = 0; frames < 2; frames++) early.speak();
+    for (let frames = 0; frames < 8; frames++) early.speak(0.003); // the visitor had already said it all and stopped
+  };
+  expect(await stoppedEarly(quiet, accepted)).toEqual(["", [], 3, true]);
 });
