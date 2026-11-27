@@ -6,6 +6,7 @@ import secrets
 import pytest
 from fastapi.testclient import TestClient
 
+from ucp.admin import install
 from ucp.gateway.app import create_app
 from ucp.protocol import SCHEMA_FILE, WidgetConfig
 from ucp.settings import Settings
@@ -101,6 +102,22 @@ async def test_the_loader_and_chat_files_are_served_with_caching_that_fits_their
     for wrong in ("/assets/missing.js", "/assets/..", "/assets/..%2Fsecret.txt", "/assets/%2E%2E%2Fsecret.txt"):
         response = client.get(wrong)
         assert response.status_code == 404 and "not an asset" not in response.text, wrong
+
+
+@pytest.mark.anyio
+async def test_the_gateways_address_shows_a_test_page_only_where_a_widget_is_named(client, database_url, web):
+    assert client.get("/").status_code == 404
+
+    ours = "https://chat.example"
+    asked = Settings(database_url=database_url, web_dir=web, public_origin=ours, test_page_widget="w_trial")
+    with TestClient(create_app(asked)) as trial:
+        page = trial.get("/")
+
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-cache"
+    assert '<script async src="https://chat.example/loader.js" data-widget-id="w_trial"></script>' in page.text
+    # The console's page check finds the tag there, as it would on a customer's page.
+    found = install.checks("https://chat.example/", {}, page.text, "w_trial", "https://chat.example")
+    assert all(check["ok"] for check in found)
 
 
 @pytest.mark.parametrize(

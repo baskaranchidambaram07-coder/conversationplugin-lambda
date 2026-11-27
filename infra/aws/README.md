@@ -64,6 +64,7 @@ Idle, a few dollars a month: five secrets, storage, and what CloudWatch keeps. I
 - **The database is not in Terraform.** `stack.py up` makes it with the AWS command line, because Terraform's provider cannot yet make one reached without a private network. Terraform reads it. `teardown` removes it.
 - **A secret changed with `secret_store.py` takes effect at once.** The script starts every function afresh.
 - **`up` sets the functions' descriptions back.** `secret_store.py` restarts functions by changing their description; the next `up` shows that as a change. It is harmless.
+- **A place to try a widget made in the console.** The chat's own address shows a plain test page carrying the script tag of the widget named as `test_page_widget` in `environments/dev.tfvars.json`. The widget appears there once it is published (Go live) and names the chat's address among its sites. To try another widget, change the name and run `up`. Without the setting, as in production, the chat's address shows no page: it serves the loader, the chat and the API, not a site.
 - **Logs.** `aws logs tail /ucp-dev-fn/gateway --since 10m --region us-east-1`. Each request's line carries its reference, the one a visitor's error message shows.
 
 ## Other environments, and customers

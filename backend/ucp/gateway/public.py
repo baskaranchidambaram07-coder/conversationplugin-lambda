@@ -2,6 +2,7 @@
 chat files. One origin serves them all, so a customer's content policy needs only that origin."""
 
 from collections.abc import Iterable
+from html import escape
 from pathlib import Path
 from typing import Annotated
 
@@ -72,11 +73,43 @@ async def image(digest: Annotated[str, InPath(pattern=r"^[0-9a-f]{64}$")], reque
     return Response(found.data, media_type=found.content_type, headers=headers)
 
 
-def files(web_dir: Path) -> APIRouter:
-    """The built loader and chat (web/loader/dist, web/widget/dist), and the chat page for each widget."""
+TEST_PAGE = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Test page</title>
+    <style>
+      body {{ font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.5rem; }}
+    </style>
+  </head>
+  <body>
+    <h1>Test page</h1>
+    <p>
+      This page stands in for a customer's site. It carries the script tag for one widget. The chat's round button
+      appears in the corner once that widget is published and names this page's address among its sites.
+    </p>
+    <script async src="{origin}/loader.js" data-widget-id="{widget_id}"></script>
+  </body>
+</html>
+"""
+
+
+def files(web_dir: Path, test_page_widget: str | None = None) -> APIRouter:
+    """The built loader and chat (web/loader/dist, web/widget/dist), and the chat page for each widget. With a
+    widget named for it, also a test page at the gateway's own address: a stand-in for a customer's page, where a
+    development environment tries a widget made in its console."""
     pages = APIRouter(include_in_schema=False)
     chat = (web_dir / "widget" / "dist" / "index.html").read_bytes()
     assets = web_dir / "widget" / "dist" / "assets"
+
+    if test_page_widget:
+
+        @pages.get("/")
+        async def test_page(request: Request) -> Response:
+            ours = request.app.state.public_origin or f"{request.url.scheme}://{request.url.netloc}"
+            page = TEST_PAGE.format(origin=escape(ours), widget_id=escape(test_page_widget))
+            return Response(page, media_type="text/html; charset=utf-8", headers={"cache-control": "no-cache"})
 
     @pages.get("/embed/{widget_id}")
     async def embed(widget_id: Id, request: Request) -> Response:

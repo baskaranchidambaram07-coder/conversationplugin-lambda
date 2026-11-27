@@ -20,6 +20,9 @@ class Settings:
     # Behind a content delivery network the gateway's own view of its address is wrong: it hears plain http from the
     # load balancer. The public origin is what browsers see, as https://name, and their Origin header must match it.
     public_origin: str | None = None
+    # A development environment's test page: with a widget named here, the gateway's own address shows a plain page
+    # carrying that widget's script tag (ucp.gateway.public). Unset, as in production: no page.
+    test_page_widget: str | None = None
     # The request header holding the visitor's address, set by the content delivery network, when the load balancer
     # admits only that network. Never set where visitors can reach the gateway directly: they could write it.
     visitor_address_header: str | None = None
@@ -56,6 +59,7 @@ class Settings:
             host_secrets=os.environ.get("UCP_HOST_SECRETS"),
             signed_in_seconds=int(os.environ.get("UCP_SIGNED_IN_SECONDS", "900")),
             public_origin=os.environ.get("UCP_PUBLIC_ORIGIN"),
+            test_page_widget=os.environ.get("UCP_TEST_PAGE_WIDGET"),
             visitor_address_header=os.environ.get("UCP_VISITOR_ADDRESS_HEADER"),
             log_level=os.environ.get("UCP_LOG_LEVEL", "INFO"),
             secrets_key=os.environ.get("UCP_SECRETS_KEY"),

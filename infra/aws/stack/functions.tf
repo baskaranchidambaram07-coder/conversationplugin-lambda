@@ -170,7 +170,7 @@ resource "aws_lambda_function" "gateway" {
     variables = merge(local.settings, local.served, {
       UCP_FILES_BUCKET = aws_s3_bucket.files.bucket
       UCP_SPEECH       = "aws"
-    })
+    }, var.test_page_widget == null ? {} : { UCP_TEST_PAGE_WIDGET = var.test_page_widget })
   }
   logging_config {
     log_format = "Text"

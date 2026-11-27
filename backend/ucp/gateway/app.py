@@ -94,7 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api.router)
     app.include_router(voice.router)
     if settings.web_dir:
-        app.include_router(public.files(settings.web_dir))
+        app.include_router(public.files(settings.web_dir, settings.test_page_widget))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

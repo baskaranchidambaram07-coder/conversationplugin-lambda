@@ -103,6 +103,16 @@ variable "widget_file" {
   default     = null
 }
 
+variable "test_page_widget" {
+  description = <<-EOT
+    A widget made in the console whose script tag the chat's own address then shows on a plain test page, a stand-in
+    for a customer's site (dev). The widget appears there once it is published and names the chat's address among its
+    sites. Unset: the chat's address shows no page.
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "github_subject_prefix" {
   description = <<-EOT
     Only where GitHub's pipeline deploys (dev). How GitHub names the repository in a run's identity, in GitHub's
