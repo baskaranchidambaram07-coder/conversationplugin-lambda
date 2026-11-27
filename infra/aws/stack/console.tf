@@ -30,13 +30,14 @@ resource "aws_cloudfront_distribution" "console" {
   }
 
   default_cache_behavior {
-    target_origin_id         = "admin"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
-    compress                 = true
+    target_origin_id           = "admin"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.plain.id
+    compress                   = true
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.forward.arn
@@ -44,13 +45,14 @@ resource "aws_cloudfront_distribution" "console" {
   }
 
   ordered_cache_behavior {
-    path_pattern           = "/assets/*" # the console's and the preview's files, named by their content
-    target_origin_id       = "admin"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-    compress               = true
+    path_pattern               = "/assets/*" # the console's and the preview's files, named by their content
+    target_origin_id           = "admin"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    compress                   = true
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.plain.id
   }
 
   restrictions {

@@ -17,7 +17,7 @@ test("the hosted console is served behind Cognito's sign-in, fresh after each re
   expect((await request.get(`${CONSOLE}/admin/v1/me`)).status()).toBe(401);
 
   const signIn = await (await request.get(`${CONSOLE}/admin/v1/sign-in`)).json();
-  const cognito = /^https:\/\/ucp-dev-admins-[0-9a-f]+\.auth\.us-east-1\.amazoncognito\.com\//;
+  const cognito = /^https:\/\/ucp-dev-fn-admins-[0-9a-f]+\.auth\.us-east-1\.amazoncognito\.com\//;
   expect(signIn.authorization_endpoint).toMatch(cognito);
   expect(signIn.token_endpoint).toMatch(cognito);
   expect(home.headers()["content-security-policy"]).toContain(new URL(signIn.token_endpoint).origin);

@@ -24,6 +24,21 @@ resource "aws_cloudfront_origin_access_control" "functions" {
   signing_protocol                  = "sigv4"
 }
 
+# Lambda adds headers of its own to every reply: its trace ID and two it renames. A visitor needs none of them, so
+# CloudFront takes them off. (Its request ID stays: CloudFront will not remove that one.)
+resource "aws_cloudfront_response_headers_policy" "plain" {
+  name    = "${var.name}-plain"
+  comment = "Takes off the headers Lambda adds to a function's replies"
+  remove_headers_config {
+    dynamic "items" {
+      for_each = toset(["x-amzn-trace-id", "x-amzn-remapped-date", "x-amzn-remapped-content-length"])
+      content {
+        header = items.value
+      }
+    }
+  }
+}
+
 # Runs on each request before it is signed. Signing puts CloudFront's own signature in the Authorization header, so
 # the visitor's is copied aside first, and the function's entry puts it back (ucp.aws_lambda). The visitor's address,
 # for the limits per address, is written here too: whatever a visitor wrote in either header is overwritten.
@@ -73,13 +88,14 @@ resource "aws_cloudfront_distribution" "edge" {
   }
 
   default_cache_behavior {
-    target_origin_id         = "gateway"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
-    compress                 = true
+    target_origin_id           = "gateway"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_but_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.plain.id
+    compress                   = true
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.forward.arn
@@ -92,13 +108,14 @@ resource "aws_cloudfront_distribution" "edge" {
   dynamic "ordered_cache_behavior" {
     for_each = toset(["/loader.js", "/assets/*", "/v1/widgets/*", "/v1/images/*"])
     content {
-      path_pattern           = ordered_cache_behavior.value
-      target_origin_id       = "gateway"
-      viewer_protocol_policy = "redirect-to-https"
-      allowed_methods        = ["GET", "HEAD"]
-      cached_methods         = ["GET", "HEAD"]
-      cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-      compress               = true
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "gateway"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+      compress                   = true
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.plain.id
     }
   }
 
