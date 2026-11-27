@@ -157,6 +157,7 @@ def make_database() -> None:
             "--serverless-v2-scaling-configuration", scaling, "--tags", *tags,
         )  # fmt: skip
     aws("rds", "wait", "db-cluster-available", "--db-cluster-identifier", DATABASE)
+    aws("rds", "wait", "db-instance-available", "--filters", f"Name=db-cluster-id,Values={DATABASE}")
     # Settings that may change later, and those the short way of making it does not take: set them every time.
     protect = "--deletion-protection" if PROTECTED else "--no-deletion-protection"
     aws(

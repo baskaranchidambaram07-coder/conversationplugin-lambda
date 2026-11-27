@@ -24,7 +24,7 @@ check() {
   if [ "$got" = "$want" ]; then echo "ok    $want  $action"; else echo "WRONG wanted $want, got $decision  $action on $resource"; failures=$((failures + 1)); fi
 }
 
-regiregion="ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string"
+region="ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string"
 boundary="ContextKeyName=iam:PermissionsBoundary,ContextKeyValues=arn:aws:iam::$account:policy/ucp-dev-fn-boundary,ContextKeyType=string"
 to_lambda="ContextKeyName=iam:PassedToService,ContextKeyValues=lambda.amazonaws.com,ContextKeyType=string"
 to_ecs="ContextKeyName=iam:PassedToService,ContextKeyValues=ecs-tasks.amazonaws.com,ContextKeyType=string"
