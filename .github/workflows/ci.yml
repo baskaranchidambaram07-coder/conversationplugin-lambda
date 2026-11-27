@@ -1,0 +1,242 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "module/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend lint and tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ucp
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ucp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ucp -d ucp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # The real ClamAV, with its signatures in the image, as beside the gateway on AWS (infra/aws/stack/service.tf).
+      clamav:
+        image: clamav/clamav:1.5.4-debian@sha256:6982509b9e1415bf23cb49d0c55872fdd57fd2b92be33fa26d487da42d322076
+        env:
+          CLAMAV_NO_FRESHCLAMD: "true" # the signatures in the image are enough for a test run
+        ports:
+          - 3310:3310
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 30
+          --health-start-period 30s
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://ucp:ci-only@127.0.0.1:5432/ucp_test
+      UCP_TEST_CLAMD: 127.0.0.1:3310
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.9.24"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run ruff check ../infra && uv run ruff format --check ../infra
+      - run: uv run pytest
+      - name: The real ClamAV found the test virus (the test must have run, not skipped)
+        run: uv run pytest tests/test_scan.py -k real_clamav -v -rs | tee scan.log && grep -q PASSED scan.log
+
+  web:
+    name: Web checks, builds and browser tests
+    runs-on: ubuntu-latest
+    env:
+      # Same place as on a developer machine, so the install step and the tests agree.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tools/ms-playwright
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run size --workspace @ucp/loader
+      - run: npm run size --workspace @ucp/widget
+      - run: npx playwright install --with-deps
+      - run: npm run e2e
+
+  gateway:
+    name: Gateway journeys and load
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ucp
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ucp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ucp -d ucp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      UCP_DATABASE_URL: postgresql+asyncpg://ucp:ci-only@127.0.0.1:5432/ucp_test
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tools/ms-playwright
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.9.24"
+      - run: npm ci
+      - run: npm run build
+      - run: uv sync --frozen
+        working-directory: backend
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # The real chat on a customer's page, through the real gateway (backend/devstack.py) to the fake PF.
+      - run: npm run e2e:gateway
+      - name: API journey and load test (gateway adds at most 150 ms to the first word at the 95th percentile)
+        working-directory: backend
+        run: |
+          FAKE_PF_SPEED=0.1 uv run python devstack.py &
+          curl --fail --silent --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8200/readyz
+          uv run python journey.py http://localhost:8200 w_gateway
+          # 10 visitors: more and the shared runner (gateway, PostgreSQL, fake PF and load all on 4 processors)
+          # measures itself. The budget is judged on the median of three runs; 25 and more are certified in M14.
+          uv run python loadtest.py --visitors 10 --turns 5 --runs 3
+
+  identity:
+    name: Sign-in through a real identity provider
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ucp
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ucp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ucp -d ucp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://ucp:ci-only@127.0.0.1:5432/ucp_test
+      KEYCLOAK_URL: http://localhost:8080
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.9.24"
+      - run: uv sync --frozen
+      # A throwaway Keycloak with a throwaway administrator, alive only for this job.
+      - run: >-
+          docker run --detach --name keycloak --publish 8080:8080
+          --env KC_BOOTSTRAP_ADMIN_USERNAME=admin --env KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+          quay.io/keycloak/keycloak:26.0.5 start-dev
+      - run: curl --fail --silent --retry 90 --retry-delay 2 --retry-all-errors http://localhost:8080/realms/master > /dev/null
+      - run: uv run pytest tests/test_keycloak.py -v
+
+  snippets:
+    name: Token-signing snippets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.9.24"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: command -v php || (sudo apt-get update && sudo apt-get install --yes php-cli)
+      - run: uv sync --frozen
+        working-directory: backend
+      # Every snippet signs tokens with the shared test settings; each is checked exactly as the gateway checks it.
+      - run: uv run python ../examples/token-signing/check.py --all
+        working-directory: backend
+      # The language sample sites: each of the nine writes a whole page, with no assistant until one is added by hand.
+      - run: python examples/sites.py --all
+
+  image:
+    name: Container image builds and starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --file backend/Dockerfile --tag ucp-gateway:ci .
+      - run: |
+          docker run --detach --name gateway --publish 8000:8000 ucp-gateway:ci
+          curl --fail --silent --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/healthz
+          # The gateway names no server software.
+          ! curl --silent --head http://127.0.0.1:8000/healthz | grep -i '^server:'
+          # The built loader and chat are inside, and served.
+          curl --fail --silent http://127.0.0.1:8000/loader.js > /dev/null
+
+  infrastructure:
+    name: Infrastructure code checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Terraform is formatted and valid
+        run: |
+          terraform="docker run --rm --volume $PWD:/work --workdir /work hashicorp/terraform:1.17.2"
+          $terraform fmt -check -recursive infra/aws
+          for folder in infra/aws/bootstrap infra/aws/stack infra/aws/sites; do
+            $terraform -chdir=$folder init -backend=false -input=false > /dev/null
+            $terraform -chdir=$folder validate
+          done
+      - name: No high or critical misconfiguration, asleep or awake, in dev and a customer's shape (accepted ones carry their reason inline)
+        run: |
+          trivy="docker run --rm --volume $PWD:/work --workdir /work aquasec/trivy:0.76.2 config --quiet"
+          $trivy --severity HIGH,CRITICAL --exit-code 1 infra/aws
+          for environment in dev example; do
+            $trivy --severity HIGH,CRITICAL --exit-code 1 --tf-vars infra/aws/stack/awake.tfvars               --tf-vars infra/aws/environments/$environment.tfvars.json infra/aws/stack
+          done
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: docker run --rm --volume "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner /repo

@@ -1,0 +1,31 @@
+.env
+# Local tools, the local database with its passwords, and test browsers. Never published.
+.tools/
+spikes/pf_capture_out/
+# Personal Claude Code settings and its working copies. The shared settings in .claude/ are published.
+.claude/settings.local.json
+.claude/worktrees/
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+test-results/
+playwright-report/
+
+# Internal source material. Remove these two lines to track the files.
+universal_conversation_platform_internal_discussion.docx
+Universal Conversational Embed SDK Architecture.png
+
+# Terraform: providers, state and the local backend settings stay on the machine (state lives in the S3 bucket).
+.terraform/
+*.tfstate
+*.tfstate.*
+infra/aws/environments/*.backend.hcl
+infra/aws/iam/out/
+infra/aws/stack/release.auto.tfvars.json
+
+# The language samples: what `dotnet run` builds (examples/sites.py).
+examples/**/bin/
+examples/**/obj/

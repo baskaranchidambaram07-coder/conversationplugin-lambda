@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "icon-tile-stack",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/challenger-wayfinding.html"
+        ],
+        "createdAt": "2026-11-12T12:23:28.946Z",
+        "reason": "Claude decided: the pictogram inset sits beside the heading in a flex row (airport sign-band grammar), not stacked above it; throwaway decision sketch"
+      },
+      {
+        "rule": "design-system-color",
+        "value": "*",
+        "files": [
+          "e2e/hosts/*.html"
+        ],
+        "createdAt": "2026-11-12T13:08:16.158Z",
+        "reason": "Claude decided: these pages stand in for customers' own sites, which by definition do not use the widget's palette"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/challenger-wayfinding.html"
+        ],
+        "createdAt": "2026-11-12T14:01:45.473Z",
+        "reason": "Claude decided: a spent decision sketch for a direction the user did not choose; never committed, not part of the build"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1382 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ApiError": {
+      "additionalProperties": false,
+      "description": "The body of every error response, and the payload of `message.failed`.",
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_request",
+            "sign_in_required",
+            "session_expired",
+            "forbidden",
+            "site_not_allowed",
+            "not_found",
+            "turn_in_progress",
+            "conflict",
+            "unsafe_file",
+            "rate_limited",
+            "assistant_unavailable",
+            "internal_error"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "description": "Our own wording. Never text from PF.",
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "retry_after": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds to wait before retrying."
+        },
+        "reference": {
+          "$ref": "#/$defs/Id",
+          "description": "The correlation ID, shown to the user so support can find the request."
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable",
+        "retry_after",
+        "reference"
+      ],
+      "title": "ApiError",
+      "type": "object"
+    },
+    "Block": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TextBlock"
+        },
+        {
+          "$ref": "#/$defs/MarkdownBlock"
+        },
+        {
+          "$ref": "#/$defs/FileBlock"
+        },
+        {
+          "$ref": "#/$defs/UnknownBlock"
+        }
+      ]
+    },
+    "ContentBlockCompleted": {
+      "additionalProperties": false,
+      "description": "The whole block. It replaces what the deltas built, so a missed delta is repaired.",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "content_block.completed",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "index": {
+          "$ref": "#/$defs/Index"
+        },
+        "block": {
+          "$ref": "#/$defs/Block"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id",
+        "index",
+        "block"
+      ],
+      "title": "ContentBlockCompleted",
+      "type": "object"
+    },
+    "ContentBlockDelta": {
+      "additionalProperties": false,
+      "description": "Text to append to the open block.",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "content_block.delta",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "index": {
+          "$ref": "#/$defs/Index"
+        },
+        "text": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id",
+        "index",
+        "text"
+      ],
+      "title": "ContentBlockDelta",
+      "type": "object"
+    },
+    "ContentBlockStarted": {
+      "additionalProperties": false,
+      "description": "A block opens, with whatever it holds so far (for Markdown, empty text).",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "content_block.started",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "index": {
+          "$ref": "#/$defs/Index"
+        },
+        "block": {
+          "$ref": "#/$defs/Block"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id",
+        "index",
+        "block"
+      ],
+      "title": "ContentBlockStarted",
+      "type": "object"
+    },
+    "Conversation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The project the chat is filed under, if any."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Conversation",
+      "type": "object"
+    },
+    "ConversationPage": {
+      "additionalProperties": false,
+      "description": "Reply to GET /v1/conversations: the visitor's conversations, most recently active first.",
+      "properties": {
+        "conversations": {
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          },
+          "type": "array"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when there are no older conversations."
+        }
+      },
+      "required": [
+        "conversations",
+        "next"
+      ],
+      "title": "ConversationPage",
+      "type": "object"
+    },
+    "Cursor": {
+      "description": "Opaque. Pass it as `before` for the next page.",
+      "pattern": "^[A-Za-z0-9_.:+-]{1,64}$",
+      "type": "string"
+    },
+    "Feedback": {
+      "additionalProperties": false,
+      "description": "Body of PUT /v1/conversations/{id}/messages/{id}/feedback: the visitor's rating of an answer.",
+      "properties": {
+        "rating": {
+          "enum": [
+            "like",
+            "dislike"
+          ],
+          "type": "string"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What could be better."
+        }
+      },
+      "required": [
+        "rating"
+      ],
+      "title": "Feedback",
+      "type": "object"
+    },
+    "FileBlock": {
+      "additionalProperties": false,
+      "description": "A file the visitor attached to a question (M10), downloaded from\nGET /v1/conversations/{id}/files/{file id}. Also the reply to an upload.",
+      "properties": {
+        "type": {
+          "const": "file",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "description": "Bytes.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "content_type": {
+          "enum": [
+            "application/pdf",
+            "image/png",
+            "image/jpeg",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "name",
+        "size",
+        "content_type"
+      ],
+      "title": "FileBlock",
+      "type": "object"
+    },
+    "Filing": {
+      "additionalProperties": false,
+      "description": "Body of PATCH /v1/conversations/{id}, and optionally of POST /v1/conversations: the project a chat is filed\nunder, or null for none. Signed-in visitors only.",
+      "properties": {
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "Filing",
+      "type": "object"
+    },
+    "Id": {
+      "description": "Our opaque ID. Never a PF ID.",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "type": "string"
+    },
+    "Index": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "MarkdownBlock": {
+      "additionalProperties": false,
+      "description": "Markdown. Tables, code and fenced diagram blocks travel inside it (D9).",
+      "properties": {
+        "type": {
+          "const": "markdown",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "MarkdownBlock",
+      "type": "object"
+    },
+    "Message": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "in_progress",
+            "complete",
+            "failed",
+            "stopped"
+          ],
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "enum": [
+                "like",
+                "dislike"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The visitor's rating of an answer."
+        },
+        "pinned": {
+          "default": false,
+          "description": "The visitor pinned this answer to find it again.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "status",
+        "blocks",
+        "error",
+        "created_at"
+      ],
+      "title": "Message",
+      "type": "object"
+    },
+    "MessageCompleted": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "message.completed",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id"
+      ],
+      "title": "MessageCompleted",
+      "type": "object"
+    },
+    "MessageFailed": {
+      "additionalProperties": false,
+      "description": "The turn failed. Blocks already streamed stay on screen.",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "message.failed",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "error": {
+          "$ref": "#/$defs/ApiError"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id",
+        "error"
+      ],
+      "title": "MessageFailed",
+      "type": "object"
+    },
+    "MessagePage": {
+      "additionalProperties": false,
+      "description": "Reply to GET /v1/conversations/{id}/messages: a page of messages, oldest first, and the page before it.",
+      "properties": {
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "type": "array"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when this page starts the conversation."
+        }
+      },
+      "required": [
+        "messages",
+        "next"
+      ],
+      "title": "MessagePage",
+      "type": "object"
+    },
+    "MessageStarted": {
+      "additionalProperties": false,
+      "description": "The assistant message exists. The widget shows its working state.",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "message.started",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id"
+      ],
+      "title": "MessageStarted",
+      "type": "object"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "description": "A pinned answer, with what was asked and the chat it is in.",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the visitor asked, as typed; null if it is not stored."
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "pinned_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation",
+        "question",
+        "message",
+        "pinned_at"
+      ],
+      "title": "Pin",
+      "type": "object"
+    },
+    "PinPage": {
+      "additionalProperties": false,
+      "description": "Reply to GET /v1/pins: the visitor's pinned answers, the newest pin first.",
+      "properties": {
+        "pins": {
+          "items": {
+            "$ref": "#/$defs/Pin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pins"
+      ],
+      "title": "PinPage",
+      "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "A signed-in visitor's folder of chats.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "When the project or a chat in it was last active.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "ProjectName": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/projects and PATCH /v1/projects/{id}.",
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ProjectName",
+      "type": "object"
+    },
+    "ProjectPage": {
+      "additionalProperties": false,
+      "description": "Reply to GET /v1/projects: the visitor's projects, most recently active first.",
+      "properties": {
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/Project"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "title": "ProjectPage",
+      "type": "object"
+    },
+    "SendMessage": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/conversations/{id}/messages. The reply streams StreamEvent lines, with `: ping` heartbeats.",
+      "properties": {
+        "text": {
+          "description": "What the visitor typed: 1 to 4,000 characters, not only spaces.",
+          "maxLength": 4000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "client_message_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Chosen by the chat. Sending again with the same ID returns the same reply."
+        },
+        "attachments": {
+          "description": "Files uploaded to this conversation, sent with the question: at most 5.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "speak": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VoiceLanguage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Read the answer aloud in this language, as `speech.audio` events (M11)."
+        }
+      },
+      "required": [
+        "text",
+        "client_message_id"
+      ],
+      "title": "SendMessage",
+      "type": "object"
+    },
+    "Session": {
+      "additionalProperties": false,
+      "description": "Reply to POST /v1/sessions. The token is opaque to the browser and goes back as `Authorization: Bearer`.",
+      "properties": {
+        "token": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_in": {
+          "description": "Seconds until the token expires.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "token",
+        "expires_in"
+      ],
+      "title": "Session",
+      "type": "object"
+    },
+    "SessionRequest": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/sessions. A signed-in visitor brings the token the host signed for them; anyone else, null.",
+      "properties": {
+        "widget_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "host_token": {
+          "anyOf": [
+            {
+              "maxLength": 8192,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "widget_id",
+        "host_token"
+      ],
+      "title": "SessionRequest",
+      "type": "object"
+    },
+    "SpeechAudio": {
+      "additionalProperties": false,
+      "description": "A piece of the answer read aloud (M11), for a question sent with `speak`. Pieces arrive in order, after the\ntext they read. `audio` is base64 of an MP3 or WAV clip; null when it could not be voiced, so the chat reads\n`text` with the browser's own voice.",
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "seq": {
+          "$ref": "#/$defs/Index",
+          "description": "Starts at 0 for each message and rises by one per event."
+        },
+        "type": {
+          "const": "speech.audio",
+          "type": "string"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "message_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "part": {
+          "$ref": "#/$defs/Index"
+        },
+        "text": {
+          "maxLength": 3000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "maxLength": 2000000,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "type",
+        "conversation_id",
+        "message_id",
+        "correlation_id",
+        "part",
+        "text",
+        "audio"
+      ],
+      "title": "SpeechAudio",
+      "type": "object"
+    },
+    "StreamEvent": {
+      "discriminator": {
+        "mapping": {
+          "content_block.completed": "#/$defs/ContentBlockCompleted",
+          "content_block.delta": "#/$defs/ContentBlockDelta",
+          "content_block.started": "#/$defs/ContentBlockStarted",
+          "message.completed": "#/$defs/MessageCompleted",
+          "message.failed": "#/$defs/MessageFailed",
+          "message.started": "#/$defs/MessageStarted",
+          "speech.audio": "#/$defs/SpeechAudio"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/MessageStarted"
+        },
+        {
+          "$ref": "#/$defs/ContentBlockStarted"
+        },
+        {
+          "$ref": "#/$defs/ContentBlockDelta"
+        },
+        {
+          "$ref": "#/$defs/ContentBlockCompleted"
+        },
+        {
+          "$ref": "#/$defs/MessageCompleted"
+        },
+        {
+          "$ref": "#/$defs/MessageFailed"
+        },
+        {
+          "$ref": "#/$defs/SpeechAudio"
+        }
+      ]
+    },
+    "TextBlock": {
+      "additionalProperties": false,
+      "description": "Plain text, shown exactly as written and never interpreted. Used for what the user typed.",
+      "properties": {
+        "type": {
+          "const": "text",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "TextBlock",
+      "type": "object"
+    },
+    "UnknownBlock": {
+      "additionalProperties": true,
+      "description": "A block type this version does not know, sent by a newer gateway. Shown as its `text`, if it has one.",
+      "properties": {
+        "type": {
+          "not": {
+            "enum": [
+              "text",
+              "markdown",
+              "file"
+            ]
+          },
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "UnknownBlock",
+      "type": "object"
+    },
+    "VoiceConsent": {
+      "additionalProperties": false,
+      "description": "Body of POST /v1/voice/consent: the visitor accepted the voice notice before their first recording.",
+      "properties": {
+        "version": {
+          "description": "The version of the notice they read.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "engine": {
+          "description": "Who hears their voice: our speech service, the browser maker's servers, or only their device.",
+          "enum": [
+            "service",
+            "browser",
+            "device"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "engine"
+      ],
+      "title": "VoiceConsent",
+      "type": "object"
+    },
+    "VoiceFailed": {
+      "additionalProperties": false,
+      "description": "The socket could not carry on; it closes after this.",
+      "properties": {
+        "type": {
+          "const": "error",
+          "type": "string"
+        },
+        "error": {
+          "$ref": "#/$defs/ApiError"
+        }
+      },
+      "required": [
+        "type",
+        "error"
+      ],
+      "title": "VoiceFailed",
+      "type": "object"
+    },
+    "VoiceHeard": {
+      "additionalProperties": false,
+      "description": "Everything heard so far, which replaces the last `partial`. `final` is the last message before closing.",
+      "properties": {
+        "type": {
+          "enum": [
+            "partial",
+            "final"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "title": "VoiceHeard",
+      "type": "object"
+    },
+    "VoiceLanguage": {
+      "enum": [
+        "en-GB",
+        "en-US",
+        "en-AU",
+        "en-IN",
+        "en-IE",
+        "en-NZ",
+        "en-ZA",
+        "ar-AE",
+        "de-DE",
+        "es-ES",
+        "es-US",
+        "fr-CA",
+        "fr-FR",
+        "hi-IN",
+        "it-IT",
+        "ja-JP",
+        "ko-KR",
+        "nl-NL",
+        "pt-BR",
+        "pt-PT",
+        "zh-CN"
+      ],
+      "type": "string"
+    },
+    "VoiceReply": {
+      "discriminator": {
+        "mapping": {
+          "error": "#/$defs/VoiceFailed",
+          "final": "#/$defs/VoiceHeard",
+          "partial": "#/$defs/VoiceHeard"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/VoiceHeard"
+        },
+        {
+          "$ref": "#/$defs/VoiceFailed"
+        }
+      ]
+    },
+    "VoiceRequest": {
+      "discriminator": {
+        "mapping": {
+          "start": "#/$defs/VoiceStart",
+          "stop": "#/$defs/VoiceStop"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/VoiceStart"
+        },
+        {
+          "$ref": "#/$defs/VoiceStop"
+        }
+      ]
+    },
+    "VoiceStart": {
+      "additionalProperties": false,
+      "description": "The first message on the voice socket, GET /v1/voice. Binary frames of audio follow: 16 kHz, 16-bit, mono\nlittle-endian PCM, at most 6,400 bytes each.",
+      "properties": {
+        "type": {
+          "const": "start",
+          "type": "string"
+        },
+        "token": {
+          "description": "The session token, sent here rather than in the address so it stays out of logs.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "language": {
+          "$ref": "#/$defs/VoiceLanguage"
+        }
+      },
+      "required": [
+        "type",
+        "token",
+        "language"
+      ],
+      "title": "VoiceStart",
+      "type": "object"
+    },
+    "VoiceStop": {
+      "additionalProperties": false,
+      "description": "The visitor stopped speaking: the gateway sends the final text and closes the socket.",
+      "properties": {
+        "type": {
+          "const": "stop",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "VoiceStop",
+      "type": "object"
+    },
+    "WidgetConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "const": 1,
+          "type": "integer"
+        },
+        "widget_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "welcome_message": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggested_prompts": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "ai_notice": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null means the widget's own wording."
+        },
+        "brand_color": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "logo_url": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "pattern": "^https://[!-~]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The assistant's picture, uploaded through the admin API: the SHA-256 of an image served at /v1/images/{avatar}. The launcher and the chat show it; null shows the chat glyph."
+        },
+        "greeting": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A short line shown once beside the closed launcher, such as \"Hi, I'm Eva.\""
+        },
+        "color_scheme": {
+          "enum": [
+            "light",
+            "dark",
+            "auto"
+          ],
+          "type": "string"
+        },
+        "launcher_position": {
+          "enum": [
+            "bottom-right",
+            "bottom-left"
+          ],
+          "type": "string"
+        },
+        "history_enabled": {
+          "type": "boolean"
+        },
+        "attachments_enabled": {
+          "default": false,
+          "description": "Visitors may attach doc, docx, pdf, jpg, jpeg and png files to a question.",
+          "type": "boolean"
+        },
+        "voice_enabled": {
+          "default": false,
+          "description": "Visitors may speak questions and hear answers (M11).",
+          "type": "boolean"
+        },
+        "voice_languages": {
+          "description": "The languages visitors may speak and hear, the first being the default.",
+          "items": {
+            "$ref": "#/$defs/VoiceLanguage"
+          },
+          "maxItems": 21,
+          "minItems": 1,
+          "type": "array"
+        },
+        "browser_speech": {
+          "default": "on_device",
+          "description": "Whether the chat may use the browser's own speech recognition: never; only where it runs on the device, so no audio leaves it; or also where the browser maker's servers recognise it.",
+          "enum": [
+            "never",
+            "on_device",
+            "allowed"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "widget_id",
+        "title",
+        "welcome_message",
+        "suggested_prompts",
+        "ai_notice",
+        "brand_color",
+        "logo_url",
+        "color_scheme",
+        "launcher_position",
+        "history_enabled"
+      ],
+      "title": "WidgetConfig",
+      "type": "object"
+    }
+  },
+  "title": "Protocol",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Block"
+    },
+    {
+      "$ref": "#/$defs/StreamEvent"
+    },
+    {
+      "$ref": "#/$defs/ApiError"
+    },
+    {
+      "$ref": "#/$defs/Conversation"
+    },
+    {
+      "$ref": "#/$defs/Message"
+    },
+    {
+      "$ref": "#/$defs/ConversationPage"
+    },
+    {
+      "$ref": "#/$defs/MessagePage"
+    },
+    {
+      "$ref": "#/$defs/WidgetConfig"
+    },
+    {
+      "$ref": "#/$defs/SessionRequest"
+    },
+    {
+      "$ref": "#/$defs/Session"
+    },
+    {
+      "$ref": "#/$defs/SendMessage"
+    },
+    {
+      "$ref": "#/$defs/Feedback"
+    },
+    {
+      "$ref": "#/$defs/Project"
+    },
+    {
+      "$ref": "#/$defs/ProjectName"
+    },
+    {
+      "$ref": "#/$defs/ProjectPage"
+    },
+    {
+      "$ref": "#/$defs/Filing"
+    },
+    {
+      "$ref": "#/$defs/Pin"
+    },
+    {
+      "$ref": "#/$defs/PinPage"
+    },
+    {
+      "$ref": "#/$defs/VoiceConsent"
+    },
+    {
+      "$ref": "#/$defs/VoiceRequest"
+    },
+    {
+      "$ref": "#/$defs/VoiceReply"
+    }
+  ]
+}

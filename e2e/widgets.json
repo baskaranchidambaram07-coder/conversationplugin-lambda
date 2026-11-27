@@ -1,0 +1,189 @@
+{
+  "widgets": {
+    "w_gateway": {
+      "tenant_id": "t_e2e",
+      "public": {
+        "title": "Ask the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": true,
+        "attachments_enabled": true
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "anonymous",
+      "agent_profile": "fake-pf",
+      "limits": {
+        "sessions_per_minute_per_address": 1000
+      }
+    },
+    "w_voice": {
+      "tenant_id": "t_e2e",
+      "public": {
+        "title": "Speak to the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": false,
+        "attachments_enabled": true,
+        "voice_enabled": true,
+        "voice_languages": [
+          "en-GB",
+          "en-US",
+          "en-IN",
+          "hi-IN",
+          "es-ES",
+          "fr-FR"
+        ],
+        "browser_speech": "on_device"
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "anonymous",
+      "agent_profile": "fake-pf",
+      "limits": {
+        "sessions_per_minute_per_address": 1000
+      }
+    },
+    "w_load": {
+      "tenant_id": "t_load",
+      "public": {
+        "title": "Ask the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": true
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "anonymous",
+      "agent_profile": "fake-pf",
+      "limits": {
+        "sessions_per_minute_per_address": 10000,
+        "messages_per_minute_per_session": 1000,
+        "concurrent_turns": 1000
+      }
+    },
+    "w_portal": {
+      "tenant_id": "t_portal",
+      "public": {
+        "title": "Ask the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": true,
+        "attachments_enabled": true
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "signed_in",
+      "agent_profile": "fake-pf",
+      "identity": {
+        "provider": "college-portal",
+        "issuer": "https://portal.example.ac.uk",
+        "secret": "portal-test"
+      },
+      "limits": {
+        "sessions_per_minute_per_address": 1000
+      }
+    },
+    "w_college": {
+      "tenant_id": "t_college",
+      "public": {
+        "title": "Ask the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": true
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "both",
+      "agent_profile": "fake-pf",
+      "identity": {
+        "provider": "college-portal",
+        "issuer": "https://portal.example.ac.uk",
+        "secret": "portal-test"
+      },
+      "limits": {
+        "sessions_per_minute_per_address": 1000
+      }
+    },
+    "w_college_demo": {
+      "tenant_id": "t_college_demo",
+      "public": {
+        "title": "Ask the College",
+        "welcome_message": "Hello. Ask me about accommodation, events or the library.",
+        "suggested_prompts": [
+          "When does the library open?",
+          "How do I book a guest room?"
+        ],
+        "ai_notice": "AI assistant. It can make mistakes.",
+        "brand_color": "#5B2A86",
+        "logo_url": null,
+        "color_scheme": "auto",
+        "launcher_position": "bottom-right",
+        "history_enabled": true
+      },
+      "allowed_domains": [
+        "http://127.0.0.1:4174"
+      ],
+      "sign_in": "signed_in",
+      "agent_profile": "fake-pf",
+      "identity": {
+        "provider": "sample-demo",
+        "issuer": "https://demo.ucp.invalid",
+        "audience": "ucp-demo",
+        "secret": "demo"
+      },
+      "limits": {
+        "sessions_per_minute_per_address": 1000
+      }
+    }
+  },
+  "test_host_secrets": {
+    "portal-test": "k1:portal-test-secret-for-browser-tests-only-0123",
+    "demo": "k1:demo-test-secret-for-browser-tests-only-0123456"
+  }
+}

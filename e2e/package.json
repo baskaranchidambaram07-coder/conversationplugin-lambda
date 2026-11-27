@@ -1,0 +1,16 @@
+{
+  "name": "@ucp/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "e2e:gateway": "playwright test --config gateway.config.ts",
+    "e2e:staging": "playwright test --config staging.config.ts",
+    "e2e:deployed": "playwright test --config deployed.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.0"
+  }
+}
