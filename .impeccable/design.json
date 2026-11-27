@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-20T12:00:00.000Z",
+  "generatedAt": "2026-11-27T12:00:00.000Z",
   "title": "Design System: Conversation Plugin",
   "extensions": {
     "colorMeta": {
@@ -858,6 +858,186 @@
           "#ded1a4",
           "#f9eeca"
         ]
+      },
+      "board": {
+        "role": "neutral",
+        "displayName": "Board",
+        "canonical": "#0b1a3b",
+        "tonalRamp": [
+          "#0b111e",
+          "#12234a",
+          "#183981",
+          "#2250b5",
+          "#4272dc",
+          "#83a1e2",
+          "#c3cfea",
+          "#eaeef5"
+        ]
+      },
+      "board-dark": {
+        "role": "neutral",
+        "displayName": "Board (dark theme)",
+        "canonical": "#0e1830",
+        "tonalRamp": [
+          "#0d111c",
+          "#172545",
+          "#233b76",
+          "#3053a6",
+          "#5175cc",
+          "#8da3d8",
+          "#c7d0e6",
+          "#eceef4"
+        ]
+      },
+      "console-page": {
+        "role": "neutral",
+        "displayName": "Console Page",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#141414",
+          "#2e2e2e",
+          "#4c4c4c",
+          "#6b6b6b",
+          "#8f8f8f",
+          "#b2b2b2",
+          "#d6d6d6",
+          "#f0f0f0"
+        ]
+      },
+      "console-page-dark": {
+        "role": "neutral",
+        "displayName": "Console Page (dark)",
+        "canonical": "#070c1e",
+        "tonalRamp": [
+          "#0c0f1d",
+          "#141f48",
+          "#1d327c",
+          "#2945ae",
+          "#4967d5",
+          "#889add",
+          "#c4cce8",
+          "#ebedf4"
+        ]
+      },
+      "console-well": {
+        "role": "neutral",
+        "displayName": "Well",
+        "canonical": "#f3f6fa",
+        "tonalRamp": [
+          "#0f141a",
+          "#1d2b3f",
+          "#2d486c",
+          "#3f6597",
+          "#6188bd",
+          "#96aecf",
+          "#cad5e2",
+          "#edeff3"
+        ]
+      },
+      "console-well-dark": {
+        "role": "neutral",
+        "displayName": "Well (dark)",
+        "canonical": "#101a2e",
+        "tonalRamp": [
+          "#0d121b",
+          "#1a2742",
+          "#274072",
+          "#375a9f",
+          "#597dc5",
+          "#91a7d4",
+          "#c8d2e4",
+          "#eceef3"
+        ]
+      },
+      "console-field": {
+        "role": "neutral",
+        "displayName": "Field",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#141414",
+          "#2e2e2e",
+          "#4c4c4c",
+          "#6b6b6b",
+          "#8f8f8f",
+          "#b2b2b2",
+          "#d6d6d6",
+          "#f0f0f0"
+        ]
+      },
+      "console-field-dark": {
+        "role": "neutral",
+        "displayName": "Field (dark)",
+        "canonical": "#0b1324",
+        "tonalRamp": [
+          "#0d121c",
+          "#182644",
+          "#243e75",
+          "#3257a4",
+          "#5379ca",
+          "#8ea5d7",
+          "#c7d1e5",
+          "#eceef4"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Line",
+        "canonical": "#c3ccd9",
+        "tonalRamp": [
+          "#111418",
+          "#252c37",
+          "#3b495e",
+          "#536783",
+          "#768aa8",
+          "#a3b0c2",
+          "#d0d5dd",
+          "#eeeff1"
+        ]
+      },
+      "line-strong-dark": {
+        "role": "neutral",
+        "displayName": "Strong Line (dark)",
+        "canonical": "#33405a",
+        "tonalRamp": [
+          "#101318",
+          "#222a39",
+          "#374562",
+          "#4d6189",
+          "#7084ae",
+          "#9facc6",
+          "#ced4de",
+          "#eeeff2"
+        ]
+      },
+      "lamp-unlit": {
+        "role": "neutral",
+        "displayName": "Dark Lamp",
+        "canonical": "#8494a9",
+        "tonalRamp": [
+          "#121417",
+          "#272d35",
+          "#3f4b5a",
+          "#58697e",
+          "#7b8ca3",
+          "#a6b1bf",
+          "#d1d6db",
+          "#eef0f1"
+        ]
+      },
+      "lamp-unlit-dark": {
+        "role": "neutral",
+        "displayName": "Dark Lamp (dark)",
+        "canonical": "#64748b",
+        "tonalRamp": [
+          "#121417",
+          "#272d35",
+          "#404a59",
+          "#5a687d",
+          "#7c8ca1",
+          "#a7b0be",
+          "#d2d5db",
+          "#eeeff1"
+        ]
       }
     },
     "darkPairs": {
@@ -885,7 +1065,13 @@
       "viz-5": "viz-5-dark",
       "viz-6": "viz-6-dark",
       "viz-7": "viz-7-dark",
-      "viz-8": "viz-8-dark"
+      "viz-8": "viz-8-dark",
+      "board": "board-dark",
+      "console-page": "console-page-dark",
+      "console-well": "console-well-dark",
+      "console-field": "console-field-dark",
+      "line-strong": "line-strong-dark",
+      "lamp-unlit": "lamp-unlit-dark"
     },
     "runtimeColors": [
       {
@@ -946,21 +1132,73 @@
         "displayName": "Console body",
         "purpose": "The console's text, with tabular figures."
       },
+      "console-display": {
+        "displayName": "Console display",
+        "purpose": "The sign-in page's one line, at 88% width."
+      },
       "console-page-title": {
         "displayName": "Console page title",
-        "purpose": "20px on a phone, up to 24px on a wide screen."
+        "purpose": "A widget's or an organisation's name, at 88% width."
       },
-      "console-card-title": {
-        "displayName": "Card title",
-        "purpose": "A station's card and a home panel."
+      "console-display-phone": {
+        "displayName": "Console display, phone",
+        "purpose": "The sign-in page's line under 640px."
+      },
+      "console-page-title-phone": {
+        "displayName": "Console page title, phone",
+        "purpose": "A widget's or an organisation's name under 640px."
+      },
+      "console-stop-title-open": {
+        "displayName": "Stop title, open",
+        "purpose": "The open stop's name, and what stands at Go live."
+      },
+      "console-stop-title": {
+        "displayName": "Stop title",
+        "purpose": "A stop's name on the line, a list's heading on home, the Feedback heading."
+      },
+      "console-row-title": {
+        "displayName": "Row title",
+        "purpose": "A widget's name in its row on home."
+      },
+      "console-board": {
+        "displayName": "Board voice",
+        "purpose": "A state beside its lamp and the counts' labels: narrow capitals, for states only."
+      },
+      "console-count": {
+        "displayName": "Count",
+        "purpose": "The number before each label in home's status line."
+      },
+      "console-lead": {
+        "displayName": "Lead",
+        "purpose": "The sentence under a state at Go live, an empty list's, a check's answer."
+      },
+      "console-section-title": {
+        "displayName": "Section title",
+        "purpose": "A part of a stop: its sites, its code, a group of the look."
+      },
+      "console-label": {
+        "displayName": "Label",
+        "purpose": "Field labels and legends."
       },
       "console-action": {
         "displayName": "Console action",
-        "purpose": "Primary, secondary and quiet buttons."
+        "purpose": "Buttons."
       },
-      "console-figure": {
-        "displayName": "Figure",
-        "purpose": "The home strip's counts."
+      "console-hint": {
+        "displayName": "Hint",
+        "purpose": "What a field is for, in Muted."
+      },
+      "console-small": {
+        "displayName": "Small",
+        "purpose": "A snippet's caption, a language's count, table head cells."
+      },
+      "console-chip": {
+        "displayName": "Live chip",
+        "purpose": "The board voice at 12px, on the newest version."
+      },
+      "console-snippet": {
+        "displayName": "Snippet",
+        "purpose": "Code to copy, in the platform's monospace."
       }
     },
     "shadows": [
@@ -1013,11 +1251,6 @@
         "name": "focus-ring-host",
         "value": "outline: 2px solid #fff; box-shadow: 0 0 0 4px #1d4ed8",
         "purpose": "The launcher and the greeting's buttons, on any host page."
-      },
-      {
-        "name": "station-halo",
-        "value": "0 0 0 5px color-mix(in srgb, var(--focus-ring-color) 25%, transparent)",
-        "purpose": "The stepper's current and open station. A halo, never a gap and ring."
       }
     ],
     "motion": [
@@ -1070,6 +1303,21 @@
         "name": "chevron",
         "value": "rotate 160ms cubic-bezier(0.16, 1, 0.3, 1)",
         "purpose": "The console's disclosure chevrons."
+      },
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The console's two movements and its chevrons."
+      },
+      {
+        "name": "flap",
+        "value": "perspective(240px) rotateX(-88deg) and opacity 0, to rest, 420ms on ease-out-expo, about the cell's top edge",
+        "purpose": "A state that changes turns its cell over once, as a board's flap does. Never on arriving at a page; not under reduced motion."
+      },
+      {
+        "name": "arrive",
+        "value": "opacity 0 and translate 0 8px, to rest, 320ms on ease-out-expo",
+        "purpose": "An opened stop's settings, a page check's answer and the line said after publishing. Not under reduced motion."
       }
     ],
     "breakpoints": [
@@ -1094,24 +1342,29 @@
         "purpose": "From: centred 760px column, chats column beside; inline panel drops border and radius."
       },
       {
-        "name": "console-phone",
-        "value": "640px",
-        "purpose": "Below: three-row bar, dot-only track, figures in two columns."
+        "name": "console-narrowest",
+        "value": "360px",
+        "purpose": "Below (a phone at 400% zoom): the open stop's settings take the full width under its name."
       },
       {
-        "name": "console-narrow",
-        "value": "900px",
-        "purpose": "Below: widget column above the work."
+        "name": "console-phone",
+        "value": "640px",
+        "purpose": "Below: the bar in two rows, a widget's row stacked, titles at 28px and 36px."
+      },
+      {
+        "name": "console-stuck",
+        "value": "720px wide and 560px tall",
+        "purpose": "From here the status line stays at the top of the window."
       },
       {
         "name": "console-home",
         "value": "1100px",
-        "purpose": "Below: home panels in one column."
+        "purpose": "From here home's two lists sit side by side."
       },
       {
         "name": "console-preview",
-        "value": "1200px",
-        "purpose": "Below: preview under the form, Look only."
+        "value": "1180px",
+        "purpose": "From here the chat's preview floats beside the line; below, it shows only in Look, under the form."
       }
     ]
   },
@@ -1173,12 +1426,44 @@
       "css": ".ds-launcher{display:grid;place-items:center;width:56px;height:56px;border:0;border-radius:50%;background:#0047ab;color:#fff;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.06);transition:transform .18s cubic-bezier(.2,0,0,1),box-shadow .18s cubic-bezier(.2,0,0,1)}.ds-launcher:hover{transform:translateY(-2px);box-shadow:0 20px 40px rgba(0,0,0,.2),0 0 0 1px rgba(0,0,0,.06)}.ds-launcher:active{transform:scale(.92);transition:transform .08s ease-out}.ds-launcher:focus-visible{outline:2px solid #fff;outline-offset:0;box-shadow:0 0 0 4px #1d4ed8}"
     },
     {
+      "name": "Status Line",
+      "kind": "custom",
+      "refersTo": "console-board",
+      "description": "The board line under the top bar: a lamp and its word, one sentence, the one next thing. On every page of a widget.",
+      "html": "<div class=\"ds-band\"><span class=\"ds-cell\"><i class=\"ds-lamp\"></i>Not live</span><p>Visitors cannot see this assistant yet. 3 steps to go, about 11 minutes.</p><a class=\"ds-band-next\" href=\"#\">Continue setup<svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.5 6l6 6-6 6\"/></svg></a></div>",
+      "css": ".ds-band{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;min-height:56px;padding:10px 24px;background:#0b1a3b;color:#f1f5f9;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif}.ds-band p{flex:1 1 320px;margin:0;color:#c8cfdb}.ds-cell{display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:600;font-stretch:84%;line-height:1;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}.ds-lamp{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 2px #64748b}.ds-band-next{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 18px;border-radius:8px;background:#3870be;color:#fff;font-weight:600;text-decoration:none;transition:background-color .15s ease-out}.ds-band-next:hover{background:#5484c7}.ds-band-next:focus-visible{outline:2px solid #8ea6eb;outline-offset:2px}"
+    },
+    {
+      "name": "Lamps",
+      "kind": "chip",
+      "refersTo": "console-lamp-live",
+      "description": "Whether visitors can see a widget, lamp and word together: lit for live, half lit while changes wait, dark while not live.",
+      "html": "<div class=\"ds-lamps\"><span><i class=\"ds-lit\"></i>Live</span><span><i class=\"ds-half\"></i>Changes waiting</span><span><i></i>Not live</span></div>",
+      "css": ".ds-lamps{display:flex;flex-wrap:wrap;gap:8px 24px;padding:16px;font:600 13px/1 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;font-stretch:84%;letter-spacing:.06em;text-transform:uppercase;color:#0f172a}.ds-lamps span{display:inline-flex;align-items:center;gap:9px}.ds-lamps i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 2px #8494a9}.ds-lamps .ds-lit{background:#15803d;box-shadow:0 0 0 3px rgba(21,128,61,.26)}.ds-lamps .ds-half{background:linear-gradient(to right,#c2410c 50%,transparent 50%);box-shadow:inset 0 0 0 2px #c2410c}"
+    },
+    {
+      "name": "Line of Stops",
+      "kind": "nav",
+      "refersTo": "console-stop",
+      "description": "A widget's setup: stops on one ink line, each a row that sums up what it holds, ending in the lamp.",
+      "html": "<ol class=\"ds-line\"><li class=\"ds-done\"><span class=\"ds-stop\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg></span><b>Agent</b><small>Answers from the connection “college-agent”.</small><em>Change</em></li><li class=\"ds-now\"><span class=\"ds-stop\">2</span><b>Look</b><small>How the chat looks on your pages.</small><i>about 4 min</i></li><li><span class=\"ds-stop ds-end\"><i class=\"ds-lamp\"></i></span><b>Go live</b><small>Publishing puts the assistant in front of visitors.</small><i>about 2 min</i></li></ol>",
+      "css": ".ds-line{margin:0;padding:8px 16px;list-style:none;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;color:#0f172a}.ds-line li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:'stop name meta' 'stop says meta';align-items:center;column-gap:20px;padding:20px 0}.ds-line li:not(:last-child)::before{content:'';position:absolute;top:54px;bottom:-14px;left:13px;width:2px;background:repeating-linear-gradient(to bottom,#c3ccd9 0 5px,transparent 5px 10px)}.ds-line .ds-done::before{background:#0f172a!important}.ds-stop{grid-area:stop;align-self:start;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1.5px #c3ccd9;color:#606f86;font-size:13px;font-weight:600}.ds-done .ds-stop{background:#0f172a;box-shadow:none;color:#fff}.ds-now .ds-stop{box-shadow:inset 0 0 0 2px #0f172a;color:#0f172a}.ds-line b{grid-area:name;font-size:20px;font-weight:600;font-stretch:92%;line-height:28px}.ds-line small{grid-area:says;color:#606f86;font-size:15px}.ds-line em,.ds-line li>i{grid-area:meta;font-style:normal;font-size:14px;color:#606f86}.ds-line em{color:#0047ab;font-weight:600}.ds-line .ds-lamp{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px #8494a9}"
+    },
+    {
+      "name": "Widget Row",
+      "kind": "custom",
+      "refersTo": "console-board",
+      "description": "A widget on home: its state in a fixed first cell, its name over its facts, the next thing at the end.",
+      "html": "<a class=\"ds-row\" href=\"#\"><span class=\"ds-row-state\"><i></i>Live</span><b>Ask the College</b><small>Version 3 · changed 27 Nov 2026 by amy</small><span class=\"ds-row-next\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.5 6l6 6-6 6\"/></svg></span></a>",
+      "css": ".ds-row{display:grid;grid-template-columns:11.5em minmax(0,1fr) auto;grid-template-areas:'state title next' 'state meta next';align-items:center;gap:2px 20px;padding:16px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;text-decoration:none;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;transition:background-color .15s ease-out}.ds-row:hover{background:rgba(15,23,42,.06)}.ds-row:focus-visible{outline:2px solid #1d4ed8;outline-offset:-2px}.ds-row-state{grid-area:state;display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:600;font-stretch:84%;line-height:1;letter-spacing:.06em;text-transform:uppercase}.ds-row-state i{width:10px;height:10px;border-radius:50%;background:#15803d;box-shadow:0 0 0 3px rgba(21,128,61,.26)}.ds-row b{grid-area:title;font-size:18px;font-weight:600;font-stretch:92%;line-height:1.3}.ds-row small{grid-area:meta;color:#606f86;font-size:14px}.ds-row-next{grid-area:next;display:inline-flex;color:#0047ab}.ds-row-next svg{transition:translate .2s cubic-bezier(.16,1,.3,1)}.ds-row:hover .ds-row-next svg{translate:3px 0}"
+    },
+    {
       "name": "Console Primary",
       "kind": "button",
       "refersTo": "console-primary",
-      "description": "The console's one primary action, ending a form.",
-      "html": "<button class=\"ds-primary\">Continue to Sites</button>",
-      "css": ".ds-primary{display:inline-flex;align-items:center;min-height:38px;padding:8px 16px;border:0;border-radius:8px;background:#0047ab;color:#fff;font:600 14px 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;cursor:pointer;transition:background-color .15s ease-out}.ds-primary:hover{background:#003785}.ds-primary:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}.ds-primary:disabled{opacity:.45}"
+      "description": "The console's one primary action at the foot of a stop; publishing is the large one.",
+      "html": "<button class=\"ds-primary\">Continue to Sites and install</button> <button class=\"ds-primary ds-large\">Publish version 1</button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;min-height:40px;padding:8px 18px;border:0;border-radius:8px;background:#0047ab;color:#fff;font:600 15px/1.2 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;cursor:pointer;transition:background-color .15s ease-out}.ds-primary:hover{background:#003785}.ds-primary:active{translate:0 1px}.ds-primary:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}.ds-primary:disabled{opacity:.45}.ds-primary.ds-large{min-height:48px;padding-inline:24px;font-size:16px}"
     },
     {
       "name": "Console Secondary",
@@ -1186,7 +1471,7 @@
       "refersTo": "console-secondary",
       "description": "Outlined secondary; destructive actions use it, set apart.",
       "html": "<button class=\"ds-secondary\">Delete the widget</button>",
-      "css": ".ds-secondary{display:inline-flex;align-items:center;min-height:38px;padding:8px 14px;border:0;border-radius:8px;background:#fff;color:#0f172a;font:600 14px 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;box-shadow:inset 0 0 0 1px #e2e8f0;cursor:pointer;transition:background-color .15s ease-out}.ds-secondary:hover{background:#f1f5f9}.ds-secondary:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}"
+      "css": ".ds-secondary{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border:0;border-radius:8px;background:#fff;color:#0f172a;font:600 15px/1.2 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;box-shadow:inset 0 0 0 1px #c3ccd9;cursor:pointer;transition:background-color .15s ease-out,box-shadow .15s ease-out}.ds-secondary:hover{background:#f3f6fa;box-shadow:inset 0 0 0 1px #77879d}.ds-secondary:active{translate:0 1px}.ds-secondary:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}"
     },
     {
       "name": "Console Field",
@@ -1194,15 +1479,15 @@
       "refersTo": "console-field",
       "description": "A labelled console input with the control edge and the focus ring.",
       "html": "<label class=\"ds-field\"><span>Title</span><input value=\"Ask the College\"></label>",
-      "css": ".ds-field{display:grid;gap:4px;font:400 14px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;color:#0f172a}.ds-field span{font-weight:500}.ds-field input{min-height:38px;padding:8px 12px;border:0;border-radius:8px;background:#fff;color:inherit;font:inherit;box-shadow:0 0 0 1px #77879d;caret-color:#0047ab}.ds-field input:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}"
+      "css": ".ds-field{display:grid;gap:5px;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;color:#0f172a}.ds-field span{font-size:14px;font-weight:600}.ds-field input{min-height:40px;padding:8px 12px;border:0;border-radius:8px;background:#fff;color:inherit;font:inherit;box-shadow:inset 0 0 0 1px #77879d;caret-color:#0047ab;transition:box-shadow .15s ease-out}.ds-field input:hover{box-shadow:inset 0 0 0 1px #0f172a}.ds-field input:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}"
     },
     {
-      "name": "Station Track",
-      "kind": "nav",
-      "refersTo": "console-station-dot",
-      "description": "The six-station stepper: done, now (a soft halo, never a gap and ring), next.",
-      "html": "<ol class=\"ds-track\"><li class=\"done\"><span class=\"dot\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg></span>Agent<small>Done</small></li><li class=\"now\"><span class=\"dot\">2</span>Sites<small>about 2 min</small></li><li><span class=\"dot\">3</span>Sign-in<small>about 3 min</small></li></ol>",
-      "css": ".ds-track{display:grid;grid-template-columns:repeat(3,1fr);margin:0;padding:8px 0;list-style:none;font:500 14px 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;color:#0f172a;text-align:center}.ds-track li{display:grid;justify-items:center;gap:1px}.ds-track small{color:#606f86;font-size:12px;font-weight:400}.ds-track .dot{display:grid;place-items:center;width:28px;height:28px;margin-bottom:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px #e2e8f0;color:#606f86;font-size:12px;font-weight:600}.ds-track .done .dot{background:#0047ab;box-shadow:none;color:#fff}.ds-track .now .dot{color:#0047ab;box-shadow:0 0 0 5px rgb(29 78 216/.25)}"
+      "name": "Check's Answer",
+      "kind": "custom",
+      "refersTo": "console-well",
+      "description": "What a page check found, in one sentence: here, a page that is ready for a widget that is not live.",
+      "html": "<p class=\"ds-verdict\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M6.5 6.5l11 11M17.5 6.5l-11 11\"/></svg><span>The page is ready, but no assistant appears on it: this widget is not live yet.</span></p>",
+      "css": ".ds-verdict{display:flex;align-items:center;gap:12px;margin:0;padding:14px 16px;border-radius:10px;background:#fbf1ec;box-shadow:inset 0 0 0 1px #ecc5b3;color:#0f172a;font:600 16px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif}.ds-verdict svg{flex:none;color:#c2410c}"
     },
     {
       "name": "Answer Toggles",
@@ -1231,12 +1516,13 @@
   ],
   "narrative": {
     "northStar": "The Familiar Window, Their Face",
-    "overview": "Three surfaces share one record, and all three are drawn in the PF design language (PFDL 2.3.0, its default Cobalt theme), Intellect's own design system: slate surfaces and inks, one cobalt primary, Roboto, flat surfaces with hairlines. The **chat** is the familiar AI chat window: a white page (deep navy in the dark), answers set as plain text beside the assistant's round mark, the visitor's words in a bubble of the primary colour, a bordered composer field at the foot. It wears the customer's identity in two ways: their assistant's picture (or logo, or initials) beside every answer, and their colour standing in for the primary. It refuses answer cards, brand-filled suggestion chips, a coloured header bar, a second accent, gradients, glass, and a shadow on anything that does not float.\n\nThe **launcher and panel frame** sit on someone else's page and take the least room they can: a 56px circle in the widget's colour or filled with the assistant's picture, an optional greeting card beside it, and a 14px-cornered panel in the chat's own ground that rises a short way and fades in. The **admin console** is a working admin in the same language: white cards on a slate canvas with one cobalt primary, in light and dark. The administrator chooses System, Light or Dark; System follows the computer.\n\nEverything is Roboto, self-hosted, at modest sizes and weights; depth is hairlines first, shadow only where something floats.\n\nThis is an interim re-skin, and three gaps are known and accepted. The design language's component package (`@purple-fabric/ui`) cannot be installed yet, so each stylesheet writes out the token values at its top (the loader writes them as plain colours) and every part is still the product's own; the names in this document are the design language's token names, so the values can be dropped when the package supplies them. Status words stay capitalised (\"Live\", \"In setup\") although the design language writes them lowercase, because the same strings serve as headings and labels. The console's widget column heads its list with one all-caps group label (\"Widgets\", 12px, 600, 0.04em), which the design language allows for four words or fewer; it is that one heading, not a pattern for other surfaces.",
+    "overview": "Three surfaces share one record, and all three are drawn in the PF design language (PFDL 2.3.0, its default Cobalt theme), Intellect's own design system: slate surfaces and inks, one cobalt primary, Roboto, flat surfaces with hairlines. The **chat** is the familiar AI chat window: a white page (deep navy in the dark), answers set as plain text beside the assistant's round mark, the visitor's words in a bubble of the primary colour, a bordered composer field at the foot. It wears the customer's identity in two ways: their assistant's picture (or logo, or initials) beside every answer, and their colour standing in for the primary. It refuses answer cards, brand-filled suggestion chips, a coloured header bar, a second accent, gradients, glass, and a shadow on anything that does not float.\n\nThe **launcher and panel frame** sit on someone else's page and take the least room they can: a 56px circle in the widget's colour or filled with the assistant's picture, an optional greeting card beside it, and a 14px-cornered panel in the chat's own ground that rises a short way and fades in. The **admin console** is in the same family but a world of its own, a station concourse: a deep navy board carries the top bar and one status line in both themes and says, in one fixed place on every page, whether visitors can see the assistant; under it the page is plain, with no cards, and a widget's setup is one line of five stops that ends in a lamp. The administrator chooses System, Light or Dark; System follows the computer.\n\nEverything is Roboto, self-hosted, at modest sizes and weights; depth is hairlines first, shadow only where something floats.\n\nThe chat and the launcher are an interim re-skin, and one gap is known and accepted. The design language's component package (`@purple-fabric/ui`) cannot be installed yet, so each stylesheet writes out the token values at its top (the loader writes them as plain colours) and every part is still the product's own; the names in this document are the design language's token names, so the values can be dropped when the package supplies them. The console departs from the design language on purpose (the owner's word, 27 November 2026: there the language is a guide, not a rule). It keeps the slate inks, the cobalt primary, Roboto, the corner scale and the shadows; it gives up cards on a canvas and the row-of-circles stepper for the board, the plain page and the line. Its status words are written in sentence case (\"Live\", \"Not live\") and set in the board's narrow capitals by the stylesheet.",
     "keyCharacteristics": [
       "Slate surfaces and inks in every surface (#ffffff cards, #f1f5f9 canvas, #0f172a ink), each with a dark value; one cobalt primary (#0047ab, #3870be in the dark).",
       "A widget's own colour stands in for the primary on the launcher, send, the caret and the visitor's bubble; send gives way to light ink on the dark composer when the colour is under 3:1.",
       "Answers are text, not cards; rich content (code, tables, diagrams, charts) sits in 12px hairline frames that scroll sideways inside themselves.",
-      "Roboto throughout, 16px at 1.6 in the chat and 14px at 1.5 with tabular figures in the console; no running text under 12px.",
+      "Roboto throughout, 16px at 1.6 in the chat and 15px at 1.5 with tabular figures in the console; no running text under 12px.",
+      "In the console, a navy board (#0b1a3b) carries the top bar and the status line in both themes; three lamps (lit green, half amber, dark ring) say beside a word whether visitors can see a widget; a widget's setup is one ink line of five stops.",
       "Flat surfaces with 1px hairlines; only the launcher, the greeting, the panel, the \"latest message\" circle, the console's account menu and its chat preview carry a shadow.",
       "Focus is one ring everywhere: 2px of the focus colour, 2px off.",
       "The chat picks light or dark by the widget's scheme, the console by the administrator's; both write each colour once with `light-dark()`.",
@@ -1259,6 +1545,21 @@
         "section": "colors"
       },
       {
+        "name": "The Board Rule",
+        "body": "In the console, navy means the board and nothing else: the top bar, the status line and the sign-in page. It is navy in both themes, so the place that says what is live never changes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Lamp Rule",
+        "body": "Whether visitors can see a widget is said by a lamp and a word together, in the first cell of the status line and of every widget's row: a lit green disc with a soft ring for live, a half amber disc for changes waiting (a second cell, beside \"Live\"), a dark ring for not live. Shape tells them apart as well as colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Action-Only Rule",
+        "body": "In the console, cobalt is something to press or the thing chosen. Progress is ink: the line, its stops and their ticks.",
+        "section": "colors"
+      },
+      {
         "name": "The Light Sheet Rule",
         "body": "A diagram keeps a white sheet in both schemes, with slate inks and frames; a drawn diagram keeps its source's own colours, which assume a light page.",
         "section": "colors"
@@ -1274,8 +1575,28 @@
         "section": "typography"
       },
       {
+        "name": "The Board Voice Rule",
+        "body": "In the console, narrow capitals say a state and nothing else: Live, Not live, Changes waiting, and the labels of the counts beside them. No heading, label or button is set in capitals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Three Widths Rule",
+        "body": "The console uses three widths of Roboto and no more: 84% for the board voice, 88% for the two titles and the product's name, 92% for headings and row titles. Running text, labels and buttons are full width.",
+        "section": "typography"
+      },
+      {
         "name": "The Own Frame Rule",
         "body": "Content wider than the column (code, tables, diagrams) scrolls sideways inside its own 12px frame, never the conversation. Each scroll region takes keyboard focus with its ring drawn inset. A soft shade shows at an inline edge only while more lies that way (a fixed radial of black at 22%, 12px, covered at each end by a 28px gradient of the frame's fill that scrolls with the content). Rows past the tenth fold behind \"Show all N rows\"; an expanded table scrolls vertically within `min(70vh, 560px)` with its header held.",
+        "section": "layout"
+      },
+      {
+        "name": "The Held Measure Rule",
+        "body": "A console form keeps its measure however wide the window; the room left over goes to the preview and the margin, never to wider fields.",
+        "section": "layout"
+      },
+      {
+        "name": "The Fixed Cell Rule",
+        "body": "A state has one place: the start of the status line on a page, the first cell of a row in a list. When it changes, the word and the lamp change there and nothing moves.",
         "section": "layout"
       },
       {
@@ -1296,11 +1617,12 @@
       "Do keep surfaces flat with 1px hairlines; put a shadow only under what floats (launcher, greeting, panel, the \"latest message\" circle, the account menu, the preview).",
       "Do give anything typed into the Control Edge (#77879d, #64748b in the dark), not the hairline.",
       "Do draw focus as the 2px ring of the focus colour, 2px off; as a box-shadow on the composer and the chat's small fields; as 2px white then 2px #1d4ed8 on anything drawn over the host page.",
-      "Do mark the stepper's current station with a soft halo; a gap and a ring mean keyboard focus.",
+      "Do say whether a widget is live in the console's status line on every page of it, lamp and word together, and end its line of stops in the same lamp.",
+      "Do keep the console's forms at their measure (680px) and give the room left over to the preview and the margin.",
       "Do give every colour a light and a dark value, written once with `light-dark()`.",
       "Do let wide code, tables and diagrams scroll inside their own 12px frame with the edge shade, never widening the conversation.",
       "Do start an answer's headings at h2 (18px, 600); the chat's title is the only h1.",
-      "Do keep 700 for page titles, the welcome and the home figures; 600 for headings and buttons; 500 for labels, row and card titles.",
+      "Do keep 700 for page titles and the welcome; 600 for headings, buttons and the console's labels; 500 for the chat's labels, row and card titles.",
       "Do go full screen under 600px wide or 520px tall, with no radius and no border.",
       "Do keep green, amber and red for state alone, and mix a fifth of the ink into them on the Soft Primary Fill.",
       "Do fill a chosen toggle (a thumb, the pin) in Ink; pressed state never takes the widget's colour.",
@@ -1316,7 +1638,10 @@
       "Don't add a second accent, a gradient or glass.",
       "Don't put a shadow under a card, a control or the composer.",
       "Don't set text under 12px, or download a monospace face.",
-      "Don't use rounded playful type or pill buttons in the console; it is 8px controls and 12px cards.",
+      "Don't use rounded playful type or pill buttons in the console, and don't put its content on cards: it is 8px controls on a plain page.",
+      "Don't colour the console's progress cobalt, or use its navy for anything but the board.",
+      "Don't set anything but a state in the console's narrow capitals.",
+      "Don't let a passing message carry a state in the console: \"changes waiting\" stays lit until it is published.",
       "Don't let text wear a chart's series colours; a series is named by its key.",
       "Don't stripe table rows.",
       "Don't bounce anything on entry."
