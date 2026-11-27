@@ -2412,7 +2412,7 @@ details[open] > summary::after {
     border-block-start: 2px solid var(--ink);
   }
 
-  .changes tbody th,
+  .changes tbody th:first-child,
   .changes tbody td {
     width: auto;
     padding: 2px 0;

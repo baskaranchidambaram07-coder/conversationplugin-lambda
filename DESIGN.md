@@ -448,6 +448,10 @@ components:
     height: "40px"
   console-primary-hover:
     backgroundColor: "{colors.action-primary-hover}"
+  console-primary-danger:
+    backgroundColor: "{colors.status-danger}"
+    textColor: "{colors.console-page}"
+    rounded: "{rounded.control}"
   console-primary-large:
     backgroundColor: "{colors.action-primary}"
     textColor: "{colors.text-on-primary}"
@@ -583,7 +587,7 @@ One slate family and one cobalt primary, shared by the chat, the loader and the 
 
 **The Board Rule.** In the console, navy means the board and nothing else: the top bar, the status line and the sign-in page. It is navy in both themes, so the place that says what is live never changes.
 
-**The Lamp Rule.** Whether visitors can see a widget is said by a lamp and a word together, in the first cell of the status line and of every widget's row: a lit green disc with a soft ring for live, a half amber disc for changes waiting (a second cell, beside "Live"), a dark ring for not live. Shape tells them apart as well as colour.
+**The Lamp Rule.** Whether visitors can see a widget is said by a lamp and a word together, in the first cell of the status line and of every widget's row: a lit green disc with a soft ring for "Live", a half amber disc for "Live · changes waiting", a dark ring for "Not live". One state has one lamp and one name wherever it is said, and a lamp is never lit where nothing is live. Shape tells them apart as well as colour.
 
 **The Action-Only Rule.** In the console, cobalt is something to press or the thing chosen. Progress is ink: the line, its stops and their ticks.
 
@@ -640,8 +644,9 @@ One slate family and one cobalt primary, shared by the chat, the loader and the 
 **The Own Frame Rule.** Content wider than the column (code, tables, diagrams) scrolls sideways inside its own 12px frame, never the conversation. Each scroll region takes keyboard focus with its ring drawn inset. A soft shade shows at an inline edge only while more lies that way (a fixed radial of black at 22%, 12px, covered at each end by a 28px gradient of the frame's fill that scrolls with the content). Rows past the tenth fold behind "Show all N rows"; an expanded table scrolls vertically within `min(70vh, 560px)` with its header held.
 
 **Console.** The board, then the page. The board is the top bar (at least 56px: the product's name, the organisation, the theme, who is signed in) and, under a hairline, the status line (at least 56px: a lamp and its word, one sentence, one action), both the full width of the window with their contents in the page's own column. On a window at least 720px wide and 560px tall the status line stays at the top while the page scrolls under it. The page is one column of at most 1320px with a gutter of 16px rising to 48px (4vw), 28px under the board and 96px at its foot.
-- **Home:** the organisation's name, then its widgets as rows under a 2px ink rule: state in a first cell 11.5em wide, name over a line of facts, the next thing to do at the end. For platform administrators a second list, every organisation with its bar, sits beside it from 1100px (3 parts to 2). Under 640px a row stacks: state and next thing, name, facts.
+- **Home:** the organisation's name, then its widgets as rows under a 2px ink rule: state in a first cell 13.5em wide, name over a line of facts, the next thing to do at the end. For platform administrators a second list, every organisation with its bar, sits beside it from 1100px (3 parts to 2). Under 640px a row stacks: state and next thing, name, facts.
 - **A widget:** a way back, the name, its two views as tabs on a hairline, then the line. Five stops run down the inline start, 28px markers joined by a 2px line, each stop a row (name over one line on what it holds, "Change" or its minutes at the end) with a hairline between rows from the text's edge. One stop is open at a time: its name grows to 24px and its settings follow under it at a held measure of 680px (808px for code and the table of changes). A widget in setup opens at its next stop; one that is live and settled opens with all five closed, as a summary. From 1180px the chat's preview floats beside the line at 340 to 400px, 40 to 80px away, and stays 20px under the status line; narrower, it shows only in Look, under the form.
+- **Sign-in:** the whole page is the board: the way in at the inline start and, from 900px, the five stops with their minutes beside it; under 900px they follow below a hairline.
 - **Forms** stack 22px apart; Look reads in three groups under their own headings, 30px and a hairline apart; field grids auto-fit columns of at least 240px.
 - **Phones (under 640px):** the bar in two rows (name, theme and account; then the organisation), the status line wrapping its sentence under its word, the line 14px from its text. Under 360px (a phone at 400% zoom) the open stop's settings take the full width under its name.
 
@@ -754,21 +759,22 @@ One Raised card, 12px, hairlines between rows (rows on the column's Canvas, 12px
 ### Console: the board
 - **Top bar:** Board. The product's name (700, 18px, 88% width) with its suffix in Muted 400; a hairline; the organisation as a select (8px, a hairline edge on the board, a chevron, at least 36px) or, with only one, its name; the theme segment (three 34px by 32px icon buttons rounded 6px in an 8px hairline group, the pressed one on the Soft Primary Fill); a round 36px account button.
 - **Account menu:** Card in its dark value, 10px, 14px padding, a hairline ring and the Menu shadow, 8px under the button: who is signed in and their role at 14px, then Sign out as a secondary. Escape or a press elsewhere closes it.
-- **Status line:** Board, under the bar. On a widget: the state's cell or cells (lamp, then the word in the board voice), one sentence in softened light ink ("Visitors cannot see this assistant yet. 3 steps to go, about 11 minutes."), and the one next thing as a primary at the end ("Continue setup", "Go live", "Review and publish"), left out when that stop is already open. On home: the counts, each a number (Count) before its label (board voice), the three states with their lamps.
+- **Status line:** Board, under the bar. On a widget: the state's cell (lamp, then its words in the board voice), one sentence in softened light ink ("Visitors cannot see this assistant yet. 3 steps to go, about 11 minutes."), and the one next thing as a primary at the end ("Continue setup", "Go live", "Review and publish"); when that stop is already open further down the page, pressing it brings the stop back to the top. A widget that is live and settled has no next thing. On home: the counts, each a number (Count) before its label (board voice), the three states with their lamps.
 - **Lamp:** a 10px disc (12px at the line's end and beside the state at Go live). Live: status-success with a 3px ring of itself at 26%. Changes waiting: one half filled in status-caution inside a 2px ring of it. Not live: a 2px ring of lamp-unlit, empty.
 - **A state changing** turns its cell over once, as a board's flap does: from 88 degrees back about its top edge, fading in, over 420ms on cubic-bezier(0.16, 1, 0.3, 1). Never on arriving at a page, and not under reduced motion.
 
 ### Console: actions
 - **Primary:** Cobalt Primary fill under white, 8px, 600 15px, at least 40px, 8px 18px; action-primary-hover on hover; one per stop, at its foot. Publishing is the large one: at least 48px, 16px, 8px 24px.
 - **Secondary:** Field with a Strong Line edge, at least 40px, 8px 14px; Well and a Control Edge on hover. Destructive actions are secondary and set apart below a hairline, confirmed by typing the name back.
-- **Quiet:** Muted, no fill, at least 40px, 8px 10px, never wrapping; a 6% ink wash and Ink on hover.
+- **Quiet:** the Link colour, no fill, at least 40px, 8px 10px, never wrapping; a 6% ink wash on hover. A choice among several (a segment, the language tabs, the preview's toggles) is Muted until it is the one chosen.
+- **Last press of a deletion:** the primary in status-danger with the page's colour on it, once the name is typed back.
 - **Pressed:** primary and secondary move down 1px. **Disabled:** 45% opacity. **Focus:** the 2px focus ring, 2px off.
 
 ### Console: home
-- **Widget row:** between hairlines, 16px 10px, the whole row a link. The state's cell or cells first (stacked when two), the name as a Row title over a 14px Muted line (its version or "Draft", when it last changed and by whom), and at the end the next thing in the Link colour with a chevron that moves 3px on hover ("Continue setup", "Review and publish"; a live widget shows the chevron alone). Hover a 6% ink wash; focus ring drawn inside.
+- **Widget row:** between hairlines, 16px 10px, the whole row a link. The state's cell first, the name as a Row title over a 14px Muted line (its version or "Draft", when it last changed and by whom), and at the end the next thing in the Link colour with a chevron that moves 3px on hover ("Continue setup", "Review and publish"; a live widget shows the chevron alone). Hover a 6% ink wash; focus ring drawn inside.
 - **Organisation row:** a button between hairlines: the name at 600, an 8px stacked bar of its widgets by state (2px gaps, rounded ends, its length against the busiest organisation, always live then waiting then in setup) over a 13px count; the current organisation on the Soft Primary Fill.
 - **List heading:** a Stop title over a 2px Ink rule, its one action at the end (New widget as a primary, New organisation as a secondary).
-- **Nothing yet:** an empty organisation says so in a Lead, offers New widget, and draws the five stops small in a row, ringed dots joined by short lines, the last one lit. The sign-in page ends with the same row.
+- **Nothing yet:** an empty organisation says so in a Lead, offers New widget, and draws the five stops small as a short line of their own, at most 340px wide: 12px dark rings joined by a dashed line, each stop's name at 500 with its minutes in Small at the end, the last ring heavier and still dark, because nothing is live. The sign-in page shows the same line beside the way in.
 
 ### Console: the line
 - **Stop:** a 28px marker on the line. Done: Ink fill, a tick in the page's colour. Next to do: a 2px Ink ring round its number. Ahead: a 1.5px Strong Line ring round its number in Muted. The last stop holds the lamp in place of a number, in a ring that turns Ink once the widget is live.
@@ -778,17 +784,17 @@ One Raised card, 12px, hairlines between rows (rows on the column's Canvas, 12px
 - **Views:** "Set up" and "Feedback" as tabs on a hairline: 500 15px Muted links 24px apart with a 2px rule under the current one in Ink at 600.
 
 ### Console: fields
-Label (600 14px), optional hint, input 5px apart. Inputs on the Field, 8px, a 1px Control Edge, no shadow, at least 40px, 8px 12px, the edge turning Ink under the pointer, primary caret. Focus: the 2px focus ring, 2px off. Invalid: a 2px red edge with the reason linked. Choice tiles: Field, 10px, a Strong Line edge, 11px 14px; chosen on the Soft Primary Fill with a 1.5px primary edge, its muted text softened ink (76% ink into the fill) so it holds 4.5:1. The colour field: a 40px picker tile (8px, Control Edge, a 5px swatch inside), a mono hex field, and polite notes in 500 14px (text-on ratio in green, 3:1 warnings in amber). The languages field opens in place onto a 10px list of languages and their regions, its chevron turning over 160ms. The new widget's title is the one larger field (48px, 500 18px).
+Label (600 14px), optional hint, input 5px apart. Inputs on the Field, 8px, a 1px Control Edge, no shadow, at least 40px, 8px 12px, the edge turning Ink under the pointer, primary caret. Focus: the 2px focus ring, 2px off. Invalid: a 2px red edge with the reason linked. Choice tiles: Field, 10px, a Strong Line edge, 11px 14px; chosen on the Soft Primary Fill with a 1.5px primary edge, its muted text softened ink (76% ink into the fill) so it holds 4.5:1. The colour field: a 40px picker tile (8px, Control Edge, a 5px swatch inside), a mono hex field, and under them polite notes in 500 14px (text-on ratio in green, 3:1 warnings in amber). The languages field opens in place onto a 10px list of languages and their regions, its chevron turning over 160ms. The new widget's title is the one larger field (48px, 500 18px).
 
 ### Console: sites, code and the page check
 - **Sites:** rows between hairlines, at least 48px, the site in mono 14px with a quiet Remove at the end; "No site may show this chat yet." in their place while there are none. A site is saved as it is added or removed; one the API refuses stays in the field with the reason under it.
-- **Snippet:** Well, 10px, clipped: a caption row (13px 500 Muted, a quiet Copy) over a hairline, then the code in mono 13px on 1.6, at most 320px tall, scrolling inside itself with a thin scrollbar.
+- **Snippet:** Well, 10px, clipped: a caption row (13px 500 Muted, a quiet Copy) over a hairline, then the code in mono 13px on 1.6, at most 320px tall, scrolling inside itself with a thin scrollbar. Markup and policy lines wrap, so a whole tag is read at once; programs never do.
 - **Callout:** a 10px amber-tinted row with a lamp or a cross, one sentence at 500 and at most one action: under the script tag while the widget is not live ("This code shows nothing by itself..."), and at Go live while no site is named.
 - **Folds:** what only some sites need (a page that is the assistant, a content security policy, the microphone) waits behind rows between hairlines, at least 52px, 600, a chevron at the end.
-- **Check's answer:** first one sentence at 600 16px in a 10px tinted row with a tick or a cross: green when the assistant appears on the page, amber when the page is ready but the widget is not live for it (with "Go live" as a primary), red when the page itself needs putting right. Then each thing looked at as a row between hairlines: a tick or cross in green or red, the question, Yes or No at 600, and the advice.
+- **Check's answer:** first one sentence at 600 16px in a 10px tinted row with a tick or a cross: green when the assistant appears on the page, amber when the page is ready but the widget is not live for it (with "Go live" or "Review and publish" as a secondary), red when the page itself needs putting right. Then each thing looked at as a row between hairlines: a tick or cross in green or red, the question, Yes or No at 600, and the advice.
 
 ### Console: Go live
-What stands as a Stop title at 24px beside its lamp ("Not live yet", "Live · version 2"), one Lead, then, when changes wait, the table of them (14px, fixed columns of 30, 35 and 35%, a 2px Ink rule under its head, hairlines between rows) and the large primary. Versions are rows under a 2px Ink rule: the version at 600 with the Live chip on the newest, who published it and when in 14px Muted, and quiet actions at the end. Deleting sits last, below a hairline.
+What stands as a Stop title at 24px beside its lamp ("Not live", "Live · version 2", "Live · version 2 · changes waiting"), one Lead, then, when changes wait, the table of them (14px, fixed columns of 30, 35 and 35%, a 2px Ink rule under its head, hairlines between rows; under 640px each setting is its name over its two values, each after its own label) and the large primary. Versions are rows under a 2px Ink rule: the version at 600 with the Live chip on the newest, who published it and when in 14px Muted, and quiet actions at the end. Deleting sits last, below a hairline.
 
 ### Console: preview
 The chat itself in an iframe (14px, a hairline ring, the Modal shadow, 360 to 560px tall by the window) on a 20px-cornered patch of the Well, 14px in from its edges, over the round button that opens it on the customer's pages: 56px, in the widget's colour with the launcher's glyph or the assistant's picture, in the corner the widget names, with the launcher's own shadow. A caption in 14px Muted sits above, with Light and Dark toggles when the scheme follows the device.
@@ -829,6 +835,7 @@ The tally first (500, tabular figures), then an All / Helpful / Not helpful segm
 - **Don't** use rounded playful type or pill buttons in the console, and don't put its content on cards: it is 8px controls on a plain page.
 - **Don't** colour the console's progress cobalt, or use its navy for anything but the board.
 - **Don't** set anything but a state in the console's narrow capitals.
+- **Don't** light a lamp where nothing is live, or give one state two names.
 - **Don't** let a passing message carry a state in the console: "changes waiting" stays lit until it is published.
 - **Don't** let text wear a chart's series colours; a series is named by its key.
 - **Don't** stripe table rows.

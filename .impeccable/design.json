@@ -1455,7 +1455,7 @@
       "refersTo": "console-board",
       "description": "A widget on home: its state in a fixed first cell, its name over its facts, the next thing at the end.",
       "html": "<a class=\"ds-row\" href=\"#\"><span class=\"ds-row-state\"><i></i>Live</span><b>Ask the College</b><small>Version 3 · changed 27 Nov 2026 by amy</small><span class=\"ds-row-next\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.5 6l6 6-6 6\"/></svg></span></a>",
-      "css": ".ds-row{display:grid;grid-template-columns:11.5em minmax(0,1fr) auto;grid-template-areas:'state title next' 'state meta next';align-items:center;gap:2px 20px;padding:16px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;text-decoration:none;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;transition:background-color .15s ease-out}.ds-row:hover{background:rgba(15,23,42,.06)}.ds-row:focus-visible{outline:2px solid #1d4ed8;outline-offset:-2px}.ds-row-state{grid-area:state;display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:600;font-stretch:84%;line-height:1;letter-spacing:.06em;text-transform:uppercase}.ds-row-state i{width:10px;height:10px;border-radius:50%;background:#15803d;box-shadow:0 0 0 3px rgba(21,128,61,.26)}.ds-row b{grid-area:title;font-size:18px;font-weight:600;font-stretch:92%;line-height:1.3}.ds-row small{grid-area:meta;color:#606f86;font-size:14px}.ds-row-next{grid-area:next;display:inline-flex;color:#0047ab}.ds-row-next svg{transition:translate .2s cubic-bezier(.16,1,.3,1)}.ds-row:hover .ds-row-next svg{translate:3px 0}"
+      "css": ".ds-row{display:grid;grid-template-columns:13.5em minmax(0,1fr) auto;grid-template-areas:'state title next' 'state meta next';align-items:center;gap:2px 20px;padding:16px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;text-decoration:none;font:400 15px/1.5 'Roboto Variable',Roboto,-apple-system,'Segoe UI',sans-serif;transition:background-color .15s ease-out}.ds-row:hover{background:rgba(15,23,42,.06)}.ds-row:focus-visible{outline:2px solid #1d4ed8;outline-offset:-2px}.ds-row-state{grid-area:state;display:inline-flex;align-items:center;gap:9px;font-size:13px;font-weight:600;font-stretch:84%;line-height:1;letter-spacing:.06em;text-transform:uppercase}.ds-row-state i{width:10px;height:10px;border-radius:50%;background:#15803d;box-shadow:0 0 0 3px rgba(21,128,61,.26)}.ds-row b{grid-area:title;font-size:18px;font-weight:600;font-stretch:92%;line-height:1.3}.ds-row small{grid-area:meta;color:#606f86;font-size:14px}.ds-row-next{grid-area:next;display:inline-flex;color:#0047ab}.ds-row-next svg{transition:translate .2s cubic-bezier(.16,1,.3,1)}.ds-row:hover .ds-row-next svg{translate:3px 0}"
     },
     {
       "name": "Console Primary",
@@ -1551,7 +1551,7 @@
       },
       {
         "name": "The Lamp Rule",
-        "body": "Whether visitors can see a widget is said by a lamp and a word together, in the first cell of the status line and of every widget's row: a lit green disc with a soft ring for live, a half amber disc for changes waiting (a second cell, beside \"Live\"), a dark ring for not live. Shape tells them apart as well as colour.",
+        "body": "Whether visitors can see a widget is said by a lamp and a word together, in the first cell of the status line and of every widget's row: a lit green disc with a soft ring for \"Live\", a half amber disc for \"Live · changes waiting\", a dark ring for \"Not live\". One state has one lamp and one name wherever it is said, and a lamp is never lit where nothing is live. Shape tells them apart as well as colour.",
         "section": "colors"
       },
       {
@@ -1641,6 +1641,7 @@
       "Don't use rounded playful type or pill buttons in the console, and don't put its content on cards: it is 8px controls on a plain page.",
       "Don't colour the console's progress cobalt, or use its navy for anything but the board.",
       "Don't set anything but a state in the console's narrow capitals.",
+      "Don't light a lamp where nothing is live, or give one state two names.",
       "Don't let a passing message carry a state in the console: \"changes waiting\" stays lit until it is published.",
       "Don't let text wear a chart's series colours; a series is named by its key.",
       "Don't stripe table rows.",
