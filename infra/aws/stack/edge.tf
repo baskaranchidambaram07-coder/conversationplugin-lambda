@@ -1,130 +1,73 @@
-# The way in. CloudFront gives HTTPS on an address AWS provides and stays while the environment sleeps, so the
-# address in a customer's script tag never changes. Behind it, a load balancer only CloudFront can reach, which
-# forwards only requests carrying CloudFront's secret header. While asleep the load balancer is removed and
-# CloudFront points at a name that never resolves, so visitors get an error, never a stranger's server.
-
-resource "random_password" "origin" {
-  length  = 40
-  special = false # kept in the state: it only proves a request came through CloudFront, and the bucket is private
-}
-
-#trivy:ignore:AWS-0053 CloudFront must reach it (VPC origins need a role the deploying user may not create); only CloudFront's addresses carrying its secret header get in
-resource "aws_lb" "edge" {
-  count                      = var.awake ? 1 : 0
-  name                       = "${var.name}-edge"
-  load_balancer_type         = "application"
-  subnets                    = aws_subnet.public[*].id
-  security_groups            = [aws_security_group.edge.id]
-  idle_timeout               = 120 # beyond the gateway's 15 s heartbeat on a streamed answer
-  drop_invalid_header_fields = true
-}
-
-resource "aws_lb_target_group" "gateway" {
-  count                = var.awake ? 1 : 0
-  name                 = "${var.name}-gateway"
-  port                 = 8000
-  protocol             = "HTTP"
-  target_type          = "ip"
-  vpc_id               = aws_vpc.main.id
-  deregistration_delay = 120
-  health_check {
-    path                = "/healthz"
-    matcher             = "200"
-    interval            = 15
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
-  }
-}
-
-#trivy:ignore:AWS-0054 CloudFront to the load balancer only; visitors use HTTPS to CloudFront. HTTPS here needs our own domain and certificate (production)
-resource "aws_lb_listener" "edge" {
-  count             = var.awake ? 1 : 0
-  load_balancer_arn = aws_lb.edge[0].arn
-  port              = 80
-  protocol          = "HTTP" # CloudFront to the load balancer; visitors reach CloudFront over HTTPS only
-  default_action {
-    type = "fixed-response"
-    fixed_response {
-      content_type = "text/plain"
-      message_body = "Not here."
-      status_code  = "403"
-    }
-  }
-}
-
-resource "aws_lb_listener_rule" "from_cloudfront" {
-  count        = var.awake ? 1 : 0
-  listener_arn = aws_lb_listener.edge[0].arn
-  priority     = 1
-  condition {
-    http_header {
-      http_header_name = "X-Origin-Verify"
-      values           = [random_password.origin.result]
-    }
-  }
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.gateway[0].arn
-  }
-}
+# The public way in: CloudFront, on an address AWS provides, in front of the chat's function. Only CloudFront can
+# call the function: its address takes requests signed by AWS alone, and CloudFront signs each one for this
+# distribution (an origin access control). The console has its own distribution (console.tf), so it is its own
+# origin, as its policies require.
 
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
 data "aws_cloudfront_cache_policy" "optimized" {
-  name = "Managed-CachingOptimized"
+  name = "Managed-CachingOptimized" # keeps a reply for as long as the function's own cache-control says
 }
 
-data "aws_cloudfront_origin_request_policy" "all_viewer" {
-  name = "Managed-AllViewerAndCloudFrontHeaders-2022-06" # includes CloudFront-Viewer-Address, for per-visitor limits
+# Everything the visitor sent but the Host header: a function's address answers only to its own name.
+data "aws_cloudfront_origin_request_policy" "all_but_host" {
+  name = "Managed-AllViewerExceptHostHeader"
 }
 
-# While the environment sleeps, CloudFront answers every request itself with a short notice, rather than an error
-# about its origin. Nothing reaches the origin then, and the loader on a customer's page simply draws nothing.
-resource "aws_cloudfront_function" "asleep" {
-  name    = "${var.name}-asleep"
+resource "aws_cloudfront_origin_access_control" "functions" {
+  name                              = "${var.name}-functions"
+  description                       = "Signs every request CloudFront sends to a function"
+  origin_access_control_origin_type = "lambda"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+# Runs on each request before it is signed. Signing puts CloudFront's own signature in the Authorization header, so
+# the visitor's is copied aside first, and the function's entry puts it back (ucp.aws_lambda). The visitor's address,
+# for the limits per address, is written here too: whatever a visitor wrote in either header is overwritten.
+resource "aws_cloudfront_function" "forward" {
+  name    = "${var.name}-forward"
   runtime = "cloudfront-js-2.0"
-  comment = "Answers while the dev environment sleeps"
+  comment = "Keeps the visitor's Authorization header and address for the function"
   publish = true
   code    = <<-EOT
     function handler(event) {
-      return {
-        statusCode: 503,
-        statusDescription: "Service Unavailable",
-        headers: {
-          "content-type": { value: "text/plain; charset=utf-8" },
-          "cache-control": { value: "no-store" },
-          "retry-after": { value: "3600" }
-        },
-        body: { encoding: "text", data: "This test environment is asleep. Please try again later." }
-      };
+      var request = event.request;
+      delete request.headers["x-ucp-authorization"];
+      if (request.headers.authorization) {
+        request.headers["x-ucp-authorization"] = { value: request.headers.authorization.value };
+      }
+      request.headers["x-ucp-viewer-address"] = { value: event.viewer.ip + ":0" };
+      return request;
     }
   EOT
 }
 
 #trivy:ignore:AWS-0011 A web firewall is outside the base version (docs/tech-stack.md section 5); it comes with production
+#trivy:ignore:AWS-0010 CloudFront's access logs come with production; each function logs its own requests
+#trivy:ignore:AWS-0013 The address is CloudFront's own, whose certificate fixes the least TLS version; ours come with our own domain
 resource "aws_cloudfront_distribution" "edge" {
   enabled             = true
-  comment             = var.name
+  comment             = "${var.name} chat"
   price_class         = "PriceClass_100"
   http_version        = "http2and3"
   is_ipv6_enabled     = true
-  wait_for_deployment = false # infra/aws/stack.py waits only where it matters
+  wait_for_deployment = false
 
   origin {
-    origin_id   = "gateway"
-    domain_name = var.awake ? aws_lb.edge[0].dns_name : "asleep.invalid"
-    custom_header {
-      name  = "X-Origin-Verify"
-      value = random_password.origin.result
-    }
+    origin_id                = "gateway"
+    domain_name              = replace(replace(aws_lambda_function_url.gateway.function_url, "https://", ""), "/", "")
+    origin_access_control_id = aws_cloudfront_origin_access_control.functions.id
     custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = "http-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_read_timeout      = 60 # the gateway sends a heartbeat at least every 15 s while an answer streams
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+      # The first request after a quiet spell waits for the database to resume, about 15 seconds; an answer's
+      # stream sends a heartbeat every 15.
+      origin_read_timeout      = 60
       origin_keepalive_timeout = 5
     }
   }
@@ -135,33 +78,27 @@ resource "aws_cloudfront_distribution" "edge" {
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_but_host.id
     compress                 = true
-
-    dynamic "function_association" {
-      for_each = var.awake ? [] : [aws_cloudfront_function.asleep.arn]
-      content {
-        event_type   = "viewer-request"
-        function_arn = function_association.value
-      }
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.forward.arn
     }
   }
 
-  ordered_cache_behavior {
-    path_pattern           = "/assets/*" # the chat's files, named by their content, so cached for long
-    target_origin_id       = "gateway"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-    compress               = true
-
-    dynamic "function_association" {
-      for_each = var.awake ? [] : [aws_cloudfront_function.asleep.arn]
-      content {
-        event_type   = "viewer-request"
-        function_arn = function_association.value
-      }
+  # What every visitor's page fetches, the same for all: the loader, the chat's files (named by their content) and
+  # a widget's public settings. Kept at the edge for as long as the function says (five minutes, a year, a minute),
+  # so a page view does not start a function or wake the database.
+  dynamic "ordered_cache_behavior" {
+    for_each = toset(["/loader.js", "/assets/*", "/v1/widgets/*", "/v1/images/*"])
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      target_origin_id       = "gateway"
+      viewer_protocol_policy = "redirect-to-https"
+      allowed_methods        = ["GET", "HEAD"]
+      cached_methods         = ["GET", "HEAD"]
+      cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+      compress               = true
     }
   }
 
@@ -174,4 +111,33 @@ resource "aws_cloudfront_distribution" "edge" {
   viewer_certificate {
     cloudfront_default_certificate = true
   }
+}
+
+# CloudFront, for these two distributions alone, may call the functions through their addresses. AWS asks for both
+# permissions.
+resource "aws_lambda_permission" "cloudfront_url" {
+  for_each = {
+    gateway = aws_cloudfront_distribution.edge.arn
+    admin   = aws_cloudfront_distribution.console.arn
+  }
+  statement_id           = "CloudFrontCallsTheAddress"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = "${var.name}-${each.key}"
+  principal              = "cloudfront.amazonaws.com"
+  source_arn             = each.value
+  function_url_auth_type = "AWS_IAM"
+  depends_on             = [aws_lambda_function.gateway, aws_lambda_function.admin]
+}
+
+resource "aws_lambda_permission" "cloudfront_function" {
+  for_each = {
+    gateway = aws_cloudfront_distribution.edge.arn
+    admin   = aws_cloudfront_distribution.console.arn
+  }
+  statement_id  = "CloudFrontCallsTheFunction"
+  action        = "lambda:InvokeFunction"
+  function_name = "${var.name}-${each.key}"
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = each.value
+  depends_on    = [aws_lambda_function.gateway, aws_lambda_function.admin]
 }

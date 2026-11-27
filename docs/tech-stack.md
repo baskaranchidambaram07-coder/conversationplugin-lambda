@@ -1,6 +1,6 @@
 # Technology and Infrastructure Stack
 
-Status: 12 November 2026. Everything marked "verified" was run on that date, on the build machine or in the GitHub pipeline. The build machine is a Windows Server instance on AWS without Docker.
+Status: 27 November 2026, for the Lambda build (`docs/lambda-plan.md`). Everything marked "verified" was run on the build machine; the pipeline and AWS follow once the repository is pushed and the access policies are published. The build machine is a Windows Server instance on AWS without Docker.
 
 ## 1. Readiness at a glance
 
@@ -10,10 +10,10 @@ Status: 12 November 2026. Everything marked "verified" was run on that date, on 
 | Backend toolchain | Verified: lint and the backend tests pass | Nothing |
 | Web toolchain | Verified: type checks, unit tests and builds pass | Nothing |
 | Browser testing | Verified on Chromium, Firefox, WebKit and a phone profile | Real devices, before production |
-| Build pipeline | Verified: eight jobs on every change, and the deployment to dev | Nothing |
-| Container image | Verified in the pipeline: it builds, with the loader and chat inside, and answers | Nothing |
+| Build pipeline | Eight jobs on every change (section 4). Releasing to dev is done from the build machine for now | The pipeline's own release to dev |
+| The functions' package | `infra/aws/package.py` builds it with no Docker; the pipeline starts it on Linux on ARM | Nothing |
 | Local database | PostgreSQL 17 runs while a test command runs, then stops | Your decision on running it as a Windows service |
-| Infrastructure tool | Terraform 1.17.2 builds the dev environment (`infra/aws`); Trivy 0.76.2 checks it | Nothing |
+| Infrastructure tool | Terraform 1.17.2 builds the dev environment (`infra/aws`); Trivy 0.76.2 checks it. Not yet built on AWS: the access policies wait to be published (`docs/lambda-plan.md`, section 6) | The first build |
 | AWS access for development | Verified: 14 needed actions allowed, 8 forbidden ones refused (deployer policy version 2) | An administrator to publish the deployer policy's Cognito statements, for the hosted console (`infra/aws/iam`) |
 | Dev environment on AWS | Built and proven on 13 November 2026, run on demand (`infra/aws/README.md`) | Production in London |
 | Purple Fabric staging | Verified by live capture | Remaining questions in `pf-capability-sheet.md` |
@@ -41,13 +41,16 @@ Status: 12 November 2026. Everything marked "verified" was run on that date, on 
 Added when first used: OpenTelemetry for traces and metrics.
 
 The gateway reads its settings from the environment when it starts:
-- `UCP_DATABASE_URL`: the PostgreSQL address.
+- `UCP_DATABASE_URL`: the PostgreSQL address. On AWS it carries no password: with `UCP_DATABASE_IAM=1` each connection signs in with a short-lived IAM token.
 - `UCP_SESSION_KEYS`: the token-signing keys, as `id:secret,…`; the first one signs.
 - `UCP_AGENT_PROFILES`: the PF connection profiles, as JSON.
 - `UCP_HOST_SECRETS`: the widgets' shared secrets for host tokens, as JSON `{"name": "id:secret,…"}`.
 - `UCP_SIGNED_IN_SECONDS`: how long a signed-in session lasts before the chat renews it; 900 unless set.
-- `UCP_WEB_DIR`: where the built loader and chat are. The image sets this one.
-- `UCP_SPEECH`: the speech service for voice (M11): `none` (the default: the browser's own engines), `fake` (tests) or `aws`. `UCP_SPEECH_REGION`: AWS's region for it, `us-east-1` unless set.
+- `UCP_WEB_DIR`: where the built loader and chat are.
+- `UCP_REGION`: the deployment's AWS region, for the database's token, the files and speech; `us-east-1` unless set.
+- `UCP_FILES_BUCKET`: the S3 bucket attached files are kept and scanned in. Unset: attachments are refused. `UCP_FILES_ENDPOINT` names a stand-in for S3 (`backend/fakes3.py`), for tests and a developer's machine.
+- `UCP_SPEECH`: the speech service for voice (M11): `none` (the default: the browser's own engines), `fake` (tests) or `aws`. `UCP_LISTEN_ENDPOINT` names the stand-in for the speech service's socket (`backend/faketranscribe.py`), for `fake`.
+- `UCP_SECRETS_FROM`: on Lambda only, the prefix of the Secrets Manager names a function reads when it starts (`ucp.aws_lambda`).
 
 ## 3. Web
 
@@ -88,39 +91,37 @@ GitHub Actions runs eight jobs on every pull request and on every push to `main`
 | Web checks, builds and browser tests | Type checks, unit tests, both builds, the loader size limit, then Playwright on all four targets |
 | Gateway journeys and load | Runs the real chat against the real gateway, with PostgreSQL and the fake PF, on three browser engines. Then runs the API journey script and the load test, which checks the gateway adds at most 150 ms to the first word at the 95th percentile. It runs 10 visitors at once, since more would measure the shared runner rather than the gateway, and judges the median of three runs' 95th percentiles; 25 and more are certified on the deployed stack (M14) |
 | Sign-in through a real identity provider | Starts Keycloak in a container and signs users in through the gateway with its tokens, including a signing-key rotation (`backend/tests/test_keycloak.py`) |
-| Token-signing snippets | Installs Java, .NET, Go and PHP beside Python and Node, runs all six snippets, and checks every token with the gateway's own code. Then builds the nine language sample sites and checks each page (`examples/sites.py --all`; the runner already has Ruby, GCC and G++) |
-| Container image builds and starts | Builds the gateway image from the repository root (a Node stage builds the loader and chat into it), checks that it answers, sends no server header and serves the loader |
-| Infrastructure code checks | Terraform's format and validity, and a Trivy misconfiguration scan of the dev environment asleep and awake; accepted findings carry their reason inline |
+| Token-signing snippets | Installs Java, .NET, Go and PHP beside Python and Node, runs all six snippets, and checks every token with the gateway's own code |
+| The functions' package builds and starts | On a Linux ARM runner, Lambda's own kind of machine: builds the package (the web build, then ready-built wheels), starts the chat's server from the unpacked zip alone, checks that it answers, sends no server header and serves the loader, and that building again gives the same zip |
+| Infrastructure code checks | Terraform's format and validity, and a Trivy misconfiguration scan in dev's and a customer's shape; accepted findings carry their reason inline |
 | Secret scan | Runs gitleaks over the whole history |
 
 The backend tests and the web tests each include a check that the generated message-format files (`protocol/schema/v1.json` and `protocol/src/v1.ts`) match their source, so a forgotten regeneration fails the pipeline.
 
-A second workflow, **Deploy to dev** (`.github/workflows/deploy-dev.yml`), runs on every push to `develop`. It signs in to AWS without stored keys, builds and scans the image (fixable high or critical flaws stop it), stores it, and releases it while the environment is awake: migrations, the widget file, a rolling update that rolls itself back if unhealthy, the PF check, and the smoke test.
+Releasing to dev is done from the build machine for now (`python infra/aws/stack.py up`, or `deploy.py --package`). The pipeline's own release, signing in to AWS without stored keys, is a later step (`infra/aws/README.md`).
 
 The repository is public, so the pipeline minutes are free.
 
 ## 5. Infrastructure for development
 
-Region `us-east-1`, built with Terraform 1.17.2. Every resource name starts with `ucp-dev`.
+Region `us-east-1`, built with Terraform 1.17.2. Every resource name starts with `ucp-dev-fn`. Nothing in it runs between requests (`docs/lambda-plan.md`).
 
 | Service | Purpose |
 |---|---|
-| VPC across two zones, with public and private subnets and security groups | The gateway in a public subnet with no NAT (your choice for dev), reachable only from the load balancer; the database private, with no route out |
-| CloudFront | HTTPS on an address AWS provides; caches the chat's files; stays while asleep and answers that the environment is asleep. The admin console has an address of its own |
-| Application load balancer | Only CloudFront's addresses with its secret header get in; holds long streamed replies open; removed while asleep |
-| ECS on Fargate | The gateway, one task of 1 vCPU and 6 GB (ClamAV, which scans attachments, runs beside it); it serves the loader and the chat as well as the API. The admin API and console run beside it in the same task. Removed while asleep |
+| CloudFront | HTTPS on two addresses AWS provides, one for the chat and one for the admin console; keeps the loader, the chat's files and each widget's public settings at the edge; signs every request it passes on, so nothing else can call the functions |
+| Lambda | Three functions from one package: the chat's server, the admin API with the console, and one-off jobs. The first two run the app's own web server behind the AWS Lambda Web Adapter and stream their answers |
+| Aurora PostgreSQL Serverless | Conversation history and configuration. Pauses when nobody is connected and resumes on the next request; reached over Aurora's internet access gateway with IAM sign-in, no password; seven days of point-in-time backups. Made by `stack.py`, not Terraform |
+| S3 | Attached files, each scanned before it is kept; the functions' package; Terraform's state |
+| GuardDuty Malware Protection for S3 | Scans every attached file and tags it with its verdict |
+| Transcribe and Polly | Voice: a visitor's browser speaks straight to Transcribe through a link the chat's server signs; Polly reads the answer |
 | Cognito | The console's administrators: a user pool with no self sign-up and an authenticator app required, on Cognito's own sign-in pages |
-| RDS for PostgreSQL 17 | Conversation history and configuration; encrypted, seven days of point-in-time backups; stopped while asleep |
-| ECR | The gateway's images, scanned on push, commit tags fixed |
-| Secrets Manager | The database connection, session keys, host secrets, the PF profile and the key that seals what administrators set, under `ucp-dev/` (an environment's name elsewhere) |
-| CloudWatch Logs and two alarms | The gateway's logs; alarms for server errors and no healthy gateway |
-| IAM roles under a permissions boundary | What the running service and the pipeline may do |
-| GitHub sign-in to AWS | Lets the pipeline deploy without stored access keys |
-| S3 | Terraform's state only (the gateway serves the loader and chat itself) |
+| Secrets Manager | Session keys, host secrets, the PF profile, the key that seals what administrators set, and the settings known only once the addresses exist, under `ucp-dev-fn/` (an environment's name elsewhere) |
+| CloudWatch Logs and three alarms | Each function's log; alarms for failing and turned-away requests |
+| IAM roles under a permissions boundary | What each function, the scan and the pipeline may do |
 
-The environment runs on demand: `python infra/aws/stack.py wake` and `sleep`. My estimate is about US$0.11 an hour awake and about US$5 a month asleep, from memory of list prices and not checked against the pricing pages.
+Idle, it costs a few dollars a month; in use, by the request, the second and the hour the database is awake (`infra/aws/README.md`). These are estimates from list prices, not yet measured.
 
-Not part of the base version: a web application firewall, our own web addresses with certificates, scheduled jobs. Production in London is a second run of the same Terraform with different parameters. A customer's own AWS account is too: the bundle (`infra/aws/bundle.py`, guide `infra/aws/SETUP.md`) runs the image that a version tag publishes to GitHub's container registry.
+Not part of the base version: a web application firewall, our own web addresses with certificates, scheduled jobs. Production in London is a second run of the same Terraform with different parameters, and so is a customer's own AWS account (guide `infra/aws/SETUP.md`).
 
 ## 6. What was put on the build machine
 
@@ -133,8 +134,6 @@ Nothing was installed system-wide and no service was registered. Everything the 
 | `.tools\pgdata\` | The local database files |
 | `.tools\pg-superuser.txt`, `.tools\pg-app.txt` | Generated database passwords |
 | `.tools\ms-playwright\` | The Playwright browsers |
-| `.tools\php\`, `jdk\`, `dotnet\`, `ruby\`, `go\`, `mingw64\` | For the language sample sites (`examples/sites.py`): PHP 8.5.12, Temurin JDK 21.0.13, .NET SDK 8.0.428, Ruby 4.0.9 (RubyInstaller, no devkit), Go 1.27.4, GCC 16.2.0 for C and C++ (WinLibs MinGW-w64). Not on the PATH; the script adds them |
-| `.tools\home\` | Those toolchains' caches: the script points their home and app-data folders here |
 | `backend\.venv\`, `node_modules\` | Python and Node packages |
 
 The download caches of uv and npm stay where those tools keep them, in the user profile.
@@ -189,13 +188,11 @@ After `npm install` on this Windows machine, check `package-lock.json` before co
 | Install or update the test browsers | `PLAYWRIGHT_BROWSERS_PATH="$PWD/.tools/ms-playwright" npx playwright install` |
 | Terraform | `.tools/terraform/terraform.exe` |
 | Check AWS access | `bash infra/aws/iam/verify-access.sh` |
-| The dev environment: wake, sleep, status; build or tear down from code | `python infra/aws/stack.py wake` (`sleep`, `status`, `build`, `teardown`, `plan`) |
-| Another environment, such as a customer's (settings in `infra/aws/environments/NAME.tfvars.json`) | `python infra/aws/stack.py --env NAME up` (`policies`, `bootstrap`, `status`, `admin EMAIL`, `sleep`, `teardown`) |
-| The bundle a customer installs from, after the tag `vVERSION` has published the image (`infra/aws/README.md`) | `python infra/aws/bundle.py VERSION` |
-| Release to dev by hand, or roll back to an earlier commit's image | `python infra/aws/deploy.py --image <commit> --by <name>` |
+| The dev environment: build or update and release, status, tear down | `python infra/aws/stack.py up` (`status`, `plan`, `package`, `teardown`) |
+| Another environment, such as a customer's (settings in `infra/aws/environments/NAME.tfvars.json`) | `python infra/aws/stack.py --env NAME up` (`policies`, `bootstrap`, `status`, `admin EMAIL`, `teardown`) |
+| The functions' package: the app, its packages for Lambda's Linux on ARM, and the web build | `python infra/aws/package.py` (writes `dist/ucp-lambda.zip`) |
+| Release a package to dev without Terraform | `python infra/aws/deploy.py --package dist/ucp-lambda.zip --by <name>` |
 | The dev environment's address | `python infra/aws/deploy.py --url` |
-| The College's samples, as we host them | `python infra/aws/deploy.py --samples-url` |
-| The language sample sites: build and check all nine; make their nine addresses if missing and upload them (the addresses are printed); remove them all after a demonstration | `python examples/sites.py --all`, `--publish`, `--delete` |
 | Smoke-test the dev environment | `cd backend && uv run python smoke.py "$(python ../infra/aws/deploy.py --url)" w_smoke` |
 | Set the PF profile, rotate session keys, or make a customer's shared secret | `cd backend && uv run --env-file ../.env python ../infra/aws/secret_store.py agent-profiles` (`session-keys`, `host-secret NAME [--rotate]`) |
-| Proofs on the deployed stack | `uv run python ../infra/aws/latency.py`, `rollout_check.py`, `python infra/aws/restore_rehearsal.py`, `npm run e2e:deployed` |
+| The browser leak search and the hosted console, on the deployed stack | `npm run e2e:deployed` |

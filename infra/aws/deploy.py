@@ -1,15 +1,14 @@
-"""Releases the gateway in one environment (M14-T5): dev unless UCP_ENV names another
-(infra/aws/environments/NAME.tfvars.json). The pipeline runs it after pushing an image; stack.py up and wake run it
-to bring the newest release out.
+"""Releases the product in one environment (M14-T5): dev unless UCP_ENV names another
+(infra/aws/environments/NAME.tfvars.json). The pipeline runs it after building a package; stack.py up runs it once
+Terraform has finished.
 
-    python infra/aws/deploy.py [--image TAG] [--by NAME]
+    python infra/aws/deploy.py [--package ZIP] [--by NAME] [--url | --console-url]
 
-With --image, a new release (task definition revision) runs that image from the environment's own registry;
-without, the newest release is used. Then, with the release's own image: the database migrations, publishing the
-widget file if the environment has one (dev: backend/deploy/widgets.dev.json) with --by recorded in the audit log,
-rolling the service (the container service rolls back on its own if the release never becomes healthy), and the
-check of the platform's PF connections if it has its own. While the environment sleeps it only says so: the image
-waits in the registry for the next wake. Uses the AWS command line; prints no secret or account number.
+With --package, the zip (infra/aws/package.py) is uploaded and given to the three functions. Then, with the code now
+in place: the database migrations, publishing the widget file if the environment has one (dev:
+backend/deploy/widgets.dev.json) with --by recorded in the audit log, and the check of the platform's PF connections
+if it has its own. Each is a one-off job in the ops function. Uses the AWS command line; prints no secret or account
+number.
 """
 
 import argparse
@@ -17,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ENVIRONMENT = os.environ.get("UCP_ENV", "dev")
@@ -26,21 +26,9 @@ if not SETTINGS_FILE.exists():
 SETTINGS = json.loads(SETTINGS_FILE.read_text())
 NAME = SETTINGS["name"]
 REGION = SETTINGS.get("region", "us-east-1")  # the default in stack/variables.tf
-CLUSTER = f"{NAME}-cluster"
-SERVICE = FAMILY = REPOSITORY = f"{NAME}-gateway"
-LOGS = f"/{NAME}/gateway"
-KEEP = (
-    "family",
-    "taskRoleArn",
-    "executionRoleArn",
-    "networkMode",
-    "containerDefinitions",
-    "volumes",
-    "requiresCompatibilities",
-    "cpu",
-    "memory",
-    "runtimePlatform",
-)
+FUNCTIONS = [f"{NAME}-{part}" for part in ("gateway", "admin", "ops")]
+OPS = f"{NAME}-ops"
+PACKAGE_KEY = "ucp.zip"  # as infra/aws/stack/functions.tf names it
 
 
 def aws(*args: str) -> dict:
@@ -50,128 +38,82 @@ def aws(*args: str) -> dict:
     return json.loads(out) if out.strip() else {}
 
 
-def wait(*args: str) -> None:
-    subprocess.run(["aws", "ecs", "wait", *args, "--cluster", CLUSTER, "--region", REGION], check=True)
+def late_settings() -> dict[str, str]:
+    """What is known only once everything is built, such as the two public addresses (stack/secrets.tf)."""
+    return json.loads(aws("secretsmanager", "get-secret-value", "--secret-id", f"{NAME}/settings")["SecretString"])
 
 
-def public_url(setting: str = "UCP_PUBLIC_ORIGIN") -> str:
-    """An address browsers use, as the newest release tells its containers: the gateway's own (UCP_PUBLIC_ORIGIN),
-    the hosted samples' (UCP_SAMPLES_ORIGIN) or the console's (UCP_ADMIN_ORIGINS). All are CloudFront's, and change
-    only when the environment is rebuilt."""
-    containers = aws("ecs", "describe-task-definition", "--task-definition", FAMILY)["taskDefinition"]
-    # The scanner has no settings of its own, so its container may carry no environment at all.
-    environment = [item for one in containers["containerDefinitions"] for item in one.get("environment", [])]
-    return next(item["value"] for item in environment if item["name"] == setting)
-
-
-def release(image_tag: str | None) -> str:
-    current = aws("ecs", "describe-task-definition", "--task-definition", FAMILY)["taskDefinition"]
-    if not image_tag:
-        return current["taskDefinitionArn"]
-    repository = aws("ecr", "describe-repositories", "--repository-names", REPOSITORY)["repositories"][0]
-    spec = {key: current[key] for key in KEEP if key in current}
-    for container in spec["containerDefinitions"]:
-        if container["name"] != "scanner":  # ClamAV keeps its own pinned image (stack/variables.tf, scanner_image)
-            container["image"] = f"{repository['repositoryUri']}:{image_tag}"
-    return aws("ecs", "register-task-definition", "--cli-input-json", json.dumps(spec))["taskDefinition"][
-        "taskDefinitionArn"
-    ]
-
-
-def once(
-    definition: str, network: dict, command: list[str], what: str, environment: dict[str, str] | None = None
-) -> list[str]:
-    """Runs one command in a task of its own with the release's image, shows its output, and stops on failure.
-    Returns the lines it wrote. The command runs in the gateway's container, with any extra settings given; the
-    task ends when it does (the admin container beside it is not essential)."""
+def job(what: str, module: str, *args: str, unless: str | None = None) -> str:
+    """Runs one of the product's own commands in the ops function, as `python -m MODULE ARGS` would. The first one
+    after a quiet spell waits for the database to resume. A failure that prints `unless` is passed over."""
     print(f"{what} ...", flush=True)
-    override: dict = {"name": "gateway", "command": command}
-    if environment:
-        override["environment"] = [{"name": name, "value": value} for name, value in environment.items()]
-    overrides = {"containerOverrides": [override]}
-    task = aws(
-        "ecs",
-        "run-task",
-        "--cluster",
-        CLUSTER,
-        "--task-definition",
-        definition,
-        "--launch-type",
-        "FARGATE",
-        "--network-configuration",
-        json.dumps({"awsvpcConfiguration": network}),
-        "--overrides",
-        json.dumps(overrides),
-    )["tasks"][0]
-    wait("tasks-stopped", "--tasks", task["taskArn"])
-    stopped = aws("ecs", "describe-tasks", "--cluster", CLUSTER, "--tasks", task["taskArn"])["tasks"][0]
-    stream = f"gateway/gateway/{task['taskArn'].rsplit('/', 1)[1]}"
-    lines = []
-    try:
-        events = aws("logs", "get-log-events", "--log-group-name", LOGS, "--log-stream-name", stream, "--limit", "40")
-        lines = [event["message"] for event in events.get("events", [])]
-    except subprocess.CalledProcessError:
-        pass
-    print("\n".join(f"  {line}" for line in lines) or "  (no output)")
-    code = next(c for c in stopped["containers"] if c["name"] == "gateway").get("exitCode")
-    if code != 0:
-        sys.exit(f"{what} failed (exit {code}): {stopped.get('stoppedReason', '')}")
-    return lines
+    with tempfile.TemporaryDirectory() as folder:
+        reply = Path(folder) / "reply.json"
+        invoked = aws(
+            "lambda", "invoke", "--function-name", OPS, "--cli-binary-format", "raw-in-base64-out",
+            "--cli-read-timeout", "330", "--payload", json.dumps({"module": module, "args": list(args)}), str(reply),
+        )  # fmt: skip
+        result = json.loads(reply.read_text(encoding="utf-8"))
+    printed = result.get("output") or result.get("errorMessage") or ""
+    for line in printed.strip().splitlines()[-40:]:
+        print(f"  {line}")
+    if (invoked.get("FunctionError") or result.get("exit") != 0) and not (unless and unless in printed):
+        sys.exit(f"{what} failed")
+    return printed
 
 
-def main(image_tag: str | None, by: str) -> None:
-    services = aws("ecs", "describe-services", "--cluster", CLUSTER, "--services", SERVICE)["services"]
-    service = next((s for s in services if s["status"] == "ACTIVE"), None)
-    if output := os.environ.get("GITHUB_OUTPUT"):  # tells the pipeline whether there is anything to smoke-test
-        with open(output, "a", encoding="utf-8") as file:
-            file.write(f"awake={'true' if service else 'false'}\nurl={public_url()}\n")
-    if image_tag and not service:
-        release(image_tag)  # recorded, so the next wake brings it out
-    if not service:
-        print("the environment is asleep: the release goes out on the next wake (python infra/aws/stack.py wake)")
-        return
-    definition = release(image_tag)
-    network = service["networkConfiguration"]["awsvpcConfiguration"]
-    once(definition, network, ["python", "-m", "ucp.migrate"], "migrating the database")
-    if SETTINGS.get("widget_file"):
-        once(
-            definition,
-            network,
-            ["python", "-m", "ucp.widgets", "seed", SETTINGS["widget_file"], "--by", by],
-            "publishing the widget file",
+def code_bucket() -> str:
+    """The bucket releases are uploaded to, found by its name: its last part is random (stack/functions.tf)."""
+    named = aws("s3api", "list-buckets", "--query", f"Buckets[?starts_with(Name, '{NAME}-code-')].Name")
+    if not named:
+        sys.exit(f"no code bucket for {NAME}: build the environment first (python infra/aws/stack.py up)")
+    return named[0]
+
+
+def release(package: Path) -> None:
+    """Uploads a package and gives it to the three functions, waiting until each runs it."""
+    bucket = code_bucket()
+    stored = aws("s3api", "put-object", "--bucket", bucket, "--key", PACKAGE_KEY, "--body", str(package))
+    for function in FUNCTIONS:
+        aws(
+            "lambda", "update-function-code", "--function-name", function, "--s3-bucket", bucket,
+            "--s3-key", PACKAGE_KEY, "--s3-object-version", stored["VersionId"],
+        )  # fmt: skip
+    for function in FUNCTIONS:
+        subprocess.run(
+            ["aws", "lambda", "wait", "function-updated-v2", "--function-name", function, "--region", REGION],
+            check=True,
         )
-    print("rolling the service ...", flush=True)
-    # Forced, so the same release starts afresh too: the gateway reads its secrets only when it starts.
-    aws(
-        "ecs",
-        "update-service",
-        "--cluster",
-        CLUSTER,
-        "--service",
-        SERVICE,
-        "--task-definition",
-        definition,
-        "--force-new-deployment",
-    )
-    wait("services-stable", "--services", SERVICE)
-    live = aws("ecs", "describe-services", "--cluster", CLUSTER, "--services", SERVICE)["services"][0]
-    if live["taskDefinition"] != definition:
-        sys.exit("the release never became healthy, and the service went back to the one before")
-    if SETTINGS.get("pf_profiles_from_script"):  # elsewhere each organisation tests its own in the console
-        once(definition, network, ["python", "-m", "ucp.pf", "check"], "checking the connection to PF")
-    print(f"released revision {definition.rsplit(':', 1)[1]}")
+    print(f"released {package.name} to {', '.join(FUNCTIONS)}")
+
+
+def main(package: Path | None, by: str) -> None:
+    if package:
+        release(package)
+    job("running database migrations", "ucp.migrate")
+    if widget_file := SETTINGS.get("widget_file"):
+        job(f"publishing the widgets in {widget_file}", "ucp.widgets", "seed", widget_file, "--by", by)
+    if SETTINGS.get("pf_profiles_from_script"):  # the platform's own PF connections; elsewhere the console tests them
+        none_yet = "no profiles in UCP_AGENT_PROFILES"  # a first build: store them, then release again
+        if none_yet in job("checking the PF connections", "ucp.pf", "check", unless=none_yet):
+            print(
+                "  store them with infra/aws/secret_store.py agent-profiles (infra/aws/README.md), then release again"
+            )
+    url = late_settings()["UCP_PUBLIC_ORIGIN"]
+    if output := os.environ.get("GITHUB_OUTPUT"):  # for the pipeline's smoke suite
+        with open(output, "a", encoding="utf-8") as file:
+            file.write(f"url={url}\n")
+    print(f"released at {url}")
 
 
 if __name__ == "__main__":
     arguments = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    arguments.add_argument("--image", help="the image tag to release; the newest release when left out")
-    arguments.add_argument("--by", default="deploy.py", help="who releases it, for the widget file's audit entry")
-    arguments.add_argument("--url", action="store_true", help="only print the address browsers use, and stop")
-    arguments.add_argument("--samples-url", action="store_true", help="only print the hosted samples' address")
-    arguments.add_argument("--console-url", action="store_true", help="only print the admin console's address")
+    arguments.add_argument("--package", type=Path, help="the zip to release (infra/aws/package.py builds it)")
+    arguments.add_argument("--by", default="deploy.py", help="who is releasing, for the audit log")
+    arguments.add_argument("--url", action="store_true", help="print the chat's public address and do nothing else")
+    arguments.add_argument("--console-url", action="store_true", help="print the console's public address")
     args = arguments.parse_args()
-    if args.url or args.samples_url or args.console_url:
-        setting = "UCP_SAMPLES_ORIGIN" if args.samples_url else "UCP_ADMIN_ORIGINS" if args.console_url else ""
-        print(public_url(setting or "UCP_PUBLIC_ORIGIN"))
+    if args.url or args.console_url:
+        print(late_settings()["UCP_PUBLIC_ORIGIN" if args.url else "UCP_ADMIN_ORIGINS"])
     else:
-        main(args.image, args.by)
+        main(args.package, args.by)

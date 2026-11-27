@@ -3,6 +3,7 @@ when an instance starts, the visitor's Authorization header given back to the ap
 place, the database's connections closed after every request, and the one-off jobs."""
 
 import asyncio
+import json
 import os
 import secrets
 
@@ -74,7 +75,8 @@ def test_the_deployments_secrets_become_the_settings_the_app_reads_once_per_inst
 
     def stored(name: str, region: str) -> str:
         asked.append((name, region))
-        return f"value of {name}"
+        late = {"UCP_PUBLIC_ORIGIN": "https://chat.example.net", "UCP_HOST_SECRETS": "never: it is already set"}
+        return json.dumps(late) if name.endswith("/settings") else f"value of {name}"
 
     monkeypatch.setattr(aws, "secret", stored)
     monkeypatch.setattr(os, "environ", dict(os.environ))  # what the instance sets must not outlive this test
@@ -88,14 +90,17 @@ def test_the_deployments_secrets_become_the_settings_the_app_reads_once_per_inst
     monkeypatch.setenv("UCP_SECRETS_FROM", "ucp-prod")
     monkeypatch.setenv("UCP_HOST_SECRETS", "{}")  # one already set, say by a test of the function itself
     aws_lambda.prepare()
-    aws_lambda.prepare()
+    aws_lambda.prepare()  # a second job in the same instance reads nothing again
     assert sorted(asked) == [
         ("ucp-prod/agent-profiles", "eu-west-2"),
         ("ucp-prod/secrets-key", "eu-west-2"),
         ("ucp-prod/session-keys", "eu-west-2"),
+        ("ucp-prod/settings", "eu-west-2"),
     ]
-    assert Settings.from_env().session_keys == "value of ucp-prod/session-keys"
-    assert Settings.from_env().host_secrets == "{}"
+    settings = Settings.from_env()
+    assert settings.session_keys == "value of ucp-prod/session-keys"
+    assert settings.public_origin == "https://chat.example.net"  # known only once the addresses exist
+    assert settings.host_secrets == "{}"  # what was already set stays
 
 
 def test_a_one_off_job_runs_a_command_of_ours_and_reports_what_it_printed_and_how_it_ended(database_url, monkeypatch):

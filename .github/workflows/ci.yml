@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, "module/**"]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -30,22 +30,8 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # The real ClamAV, with its signatures in the image, as beside the gateway on AWS (infra/aws/stack/service.tf).
-      clamav:
-        image: clamav/clamav:1.5.4-debian@sha256:6982509b9e1415bf23cb49d0c55872fdd57fd2b92be33fa26d487da42d322076
-        env:
-          CLAMAV_NO_FRESHCLAMD: "true" # the signatures in the image are enough for a test run
-        ports:
-          - 3310:3310
-        options: >-
-          --health-cmd "clamdcheck.sh"
-          --health-interval 10s
-          --health-timeout 10s
-          --health-retries 30
-          --health-start-period 30s
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://ucp:ci-only@127.0.0.1:5432/ucp_test
-      UCP_TEST_CLAMD: 127.0.0.1:3310
     defaults:
       run:
         working-directory: backend
@@ -59,8 +45,6 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check ../infra && uv run ruff format --check ../infra
       - run: uv run pytest
-      - name: The real ClamAV found the test virus (the test must have run, not skipped)
-        run: uv run pytest tests/test_scan.py -k real_clamav -v -rs | tee scan.log && grep -q PASSED scan.log
 
   web:
     name: Web checks, builds and browser tests
@@ -194,22 +178,38 @@ jobs:
       # Every snippet signs tokens with the shared test settings; each is checked exactly as the gateway checks it.
       - run: uv run python ../examples/token-signing/check.py --all
         working-directory: backend
-      # The language sample sites: each of the nine writes a whole page, with no assistant until one is added by hand.
-      - run: python examples/sites.py --all
 
-  image:
-    name: Container image builds and starts
-    runs-on: ubuntu-latest
+  package:
+    name: The functions' package builds and starts
+    # Lambda's own kind of machine, so the package's ready-built parts are run and not only fetched.
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --file backend/Dockerfile --tag ucp-gateway:ci .
-      - run: |
-          docker run --detach --name gateway --publish 8000:8000 ucp-gateway:ci
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.9.24"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12" # the functions' runtime (infra/aws/stack/functions.tf)
+      - run: python infra/aws/package.py
+      - name: The package starts with nothing but what is in it, as it does in a function
+        run: |
+          mkdir /tmp/package && cd /tmp/package && unzip -q "$GITHUB_WORKSPACE/dist/ucp-lambda.zip"
+          env -i PATH="$(dirname "$(command -v python3)"):/usr/bin:/bin" AWS_LWA_PORT=8000 UCP_WEB_DIR=/tmp/package/web             ./run-gateway.sh &
           curl --fail --silent --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/healthz
           # The gateway names no server software.
           ! curl --silent --head http://127.0.0.1:8000/healthz | grep -i '^server:'
           # The built loader and chat are inside, and served.
           curl --fail --silent http://127.0.0.1:8000/loader.js > /dev/null
+      - name: The same files give the same package
+        run: |
+          first=$(sha256sum dist/ucp-lambda.zip | cut -d' ' -f1)
+          python infra/aws/package.py --skip-web
+          test "$first" = "$(sha256sum dist/ucp-lambda.zip | cut -d' ' -f1)"
 
   infrastructure:
     name: Infrastructure code checks
@@ -220,16 +220,16 @@ jobs:
         run: |
           terraform="docker run --rm --volume $PWD:/work --workdir /work hashicorp/terraform:1.17.2"
           $terraform fmt -check -recursive infra/aws
-          for folder in infra/aws/bootstrap infra/aws/stack infra/aws/sites; do
+          for folder in infra/aws/bootstrap infra/aws/stack; do
             $terraform -chdir=$folder init -backend=false -input=false > /dev/null
             $terraform -chdir=$folder validate
           done
-      - name: No high or critical misconfiguration, asleep or awake, in dev and a customer's shape (accepted ones carry their reason inline)
+      - name: No high or critical misconfiguration, in dev and a customer's shape (accepted ones carry their reason inline)
         run: |
           trivy="docker run --rm --volume $PWD:/work --workdir /work aquasec/trivy:0.76.2 config --quiet"
           $trivy --severity HIGH,CRITICAL --exit-code 1 infra/aws
           for environment in dev example; do
-            $trivy --severity HIGH,CRITICAL --exit-code 1 --tf-vars infra/aws/stack/awake.tfvars               --tf-vars infra/aws/environments/$environment.tfvars.json infra/aws/stack
+            $trivy --severity HIGH,CRITICAL --exit-code 1 --tf-vars infra/aws/environments/$environment.tfvars.json infra/aws/stack
           done
 
   secrets:

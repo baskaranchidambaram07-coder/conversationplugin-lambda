@@ -5,7 +5,7 @@ description = "Conversation plugin: gateway and control plane"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
+    "uvicorn>=0.32",
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
     "pydantic>=2.14",
@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "ruff>=0.8",
+    "websockets>=15",  # the stand-in for the speech service's socket (faketranscribe.py)
 ]
 
 [tool.pytest.ini_options]

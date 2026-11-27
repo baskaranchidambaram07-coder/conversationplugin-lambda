@@ -10,7 +10,8 @@ another), never printing a value it was given and never writing one to disk.
         a new shared secret for a signed-in site, printed once to hand to the customer; with --rotate the current
         one stays valid beside it until the next rotation, so the customer can switch without a gap
 
-The gateway reads its secrets when it starts: after a change, release again (python infra/aws/deploy.py).
+A function reads its secrets when an instance starts. After a change this script starts every function afresh, so
+the next request reads the new value.
 """
 
 import argparse
@@ -23,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
-from deploy import NAME, REGION  # noqa: E402
+from deploy import FUNCTIONS, NAME, REGION, aws  # noqa: E402
 
 
 def put(name: str, value: str) -> None:
@@ -43,6 +44,13 @@ def put(name: str, value: str) -> None:
         check=True,
         capture_output=True,
     )
+
+
+def restart() -> None:
+    """New instances for every function: changing a function's description retires the running ones."""
+    for function in FUNCTIONS:
+        changed = f"secrets read after {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
+        aws("lambda", "update-function-configuration", "--function-name", function, "--description", changed)
 
 
 def current(name: str) -> str:
@@ -102,3 +110,4 @@ if __name__ == "__main__":
         session_keys()
     else:
         host_secret(args.name, args.rotate)
+    restart()

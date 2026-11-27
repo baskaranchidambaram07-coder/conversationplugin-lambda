@@ -1,4 +1,4 @@
-"""One environment of the Conversation Plugin on AWS, built and run from the code (M14).
+"""One environment of the Conversation Plugin on AWS Lambda, built and run from the code (docs/lambda-plan.md).
 
     python infra/aws/stack.py [--env NAME] COMMAND
 
@@ -7,20 +7,20 @@ NAME picks the settings file infra/aws/environments/NAME.tfvars.json (dev when l
     policies      the two access policies for this environment, written to infra/aws/iam/out/ for an AWS
                   administrator to publish (infra/aws/SETUP.md)
     bootstrap     once: the bucket for Terraform's state, then Terraform's set-up
-    plan          what Terraform would change, awake (add --asleep for the sleeping shape)
-    up            build or update everything, awake, and release: database migrations, then the service rolled to
-                  the newest release (about 15 minutes the first time). wake is the same
-    sleep         gateway and load balancer removed, database stopped (about US$5 a month)
-    status        the addresses, whether they answer, and what is running
+    package       build the functions' package, dist/ucp-lambda.zip (infra/aws/package.py)
+    plan          what Terraform would change
+    up            build or update everything and release: the database if there is none yet, Terraform, then the
+                  database migrations (about 20 minutes the first time, a few after). Builds the package first
+                  unless --keep-package is given
+    status        the addresses, whether they answer, and whether the database is awake
     admin EMAIL   invite an administrator to the admin console (infra/aws/console_admin.py)
-    build         dev: everything from nothing, asleep, adopting GitHub's sign-in a teardown left
     teardown      everything removed but Terraform's state bucket (and, in dev, GitHub's sign-in, which the deploying
-                  user may create but not delete; build adopts it again). It stops at the database and the sign-in
-                  pool while protect_data is true
+                  user may create but not delete; up adopts it again). It stops at the database, the files and the
+                  sign-in pool while protect_data is true
 
-Run from the repository's (or the bundle's) root with the AWS command line signed in as the deploying identity.
-Terraform comes from .tools/terraform when present, else from the PATH. Nothing here prints a secret. AWS starts a
-stopped database again after seven days; status shows it, and sleep stops it again.
+Nothing runs between requests, so there is nothing to put to sleep: the database pauses by itself when no one is
+connected. Run from the repository's (or the bundle's) root with the AWS command line signed in as the deploying
+identity. Terraform comes from .tools/terraform when present, else from the PATH. Nothing here prints a secret.
 """
 
 import argparse
@@ -28,36 +28,40 @@ import json
 import os
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 STACK = HERE / "stack"
-TOOLS = ROOT / ".tools"
+# Tools kept in the project folder: this repository's own, or the one it sits inside on the build machine.
+TOOLS = next((folder for folder in (ROOT / ".tools", ROOT.parent / ".tools") if folder.exists()), ROOT / ".tools")
 LOCAL = TOOLS / "terraform" / ("terraform.exe" if os.name == "nt" else "terraform")
 TERRAFORM = str(LOCAL) if LOCAL.exists() else "terraform"
 
-COMMANDS = ["policies", "bootstrap", "plan", "up", "wake", "sleep", "status", "admin", "build", "teardown"]
+COMMANDS = ["policies", "bootstrap", "package", "plan", "up", "status", "admin", "teardown"]
 arguments = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 arguments.add_argument("--env", default=os.environ.get("UCP_ENV", "dev"), help="the environment's settings file name")
 arguments.add_argument("command", choices=COMMANDS)
 arguments.add_argument("email", nargs="?", help="admin: their email address, which is also their user name")
 arguments.add_argument("--label", help="admin: how other administrators know them (their email when left out)")
 arguments.add_argument("--pool-only", action="store_true", help="admin: only add them to the pool, print their ID")
-arguments.add_argument("--asleep", action="store_true", help="plan: the sleeping shape")
+arguments.add_argument("--keep-package", action="store_true", help="up, plan: use dist/ucp-lambda.zip as it is")
 ARGS = arguments.parse_args()
 os.environ["UCP_ENV"] = ARGS.env  # read by deploy.py, and by the scripts run from here
 
 from deploy import ENVIRONMENT, NAME, REGION, SETTINGS  # noqa: E402
 
 ENVIRONMENTS = HERE / "environments"
-VARS = f"-var-file={ENVIRONMENTS / f'{ENVIRONMENT}.tfvars.json'}"
+PACKAGE = ROOT / "dist" / "ucp-lambda.zip"
+VARS = [f"-var-file={ENVIRONMENTS / f'{ENVIRONMENT}.tfvars.json'}", f"-var=package={PACKAGE.as_posix()}"]
 BACKEND = ENVIRONMENTS / f"{ENVIRONMENT}.backend.hcl"
 DATABASE = f"{NAME}-database"
 GITHUB = "aws_iam_openid_connect_provider.github[0]"
+PROTECTED = SETTINGS.get("protect_data", True)
+SOURCE = "ucp-dev-fn"  # the name the policies in iam/ are written for
 
 
 def terraform(folder: Path, *args: str, data: str = ENVIRONMENT, capture: bool = False) -> str:
@@ -80,28 +84,8 @@ def stack(*args: str, capture: bool = False) -> str:
     return terraform(STACK, *args, capture=capture)
 
 
-def output(name: str) -> str:
-    return stack("output", "-raw", name, capture=True).strip()
-
-
 def aws(*args: str) -> str:
     return subprocess.run(["aws", *args, "--region", REGION], check=True, text=True, capture_output=True).stdout.strip()
-
-
-def database_state() -> str:
-    try:
-        return aws(
-            "rds",
-            "describe-db-instances",
-            "--db-instance-identifier",
-            DATABASE,
-            "--query",
-            "DBInstances[0].DBInstanceStatus",
-            "--output",
-            "text",
-        )
-    except subprocess.CalledProcessError:
-        return "absent"
 
 
 def policies() -> None:
@@ -111,8 +95,8 @@ def policies() -> None:
     tag = SETTINGS.get("environment", "prod")
     dropped = {"InspectOwnAccess"} | (set() if SETTINGS.get("github_subject_prefix") else {"GitHubSignIn"})
     for kind in ("boundary", "deployer"):
-        text = (HERE / "iam" / f"ucp-dev-{kind}.json").read_text(encoding="utf-8")
-        text = text.replace("ucp-dev", NAME).replace("us-east-1", REGION).replace("NetworkInUsEast1", "NetworkInRegion")
+        text = (HERE / "iam" / f"{SOURCE}-{kind}.json").read_text(encoding="utf-8")
+        text = text.replace(SOURCE, NAME).replace("us-east-1", REGION)
         policy = json.loads(text.replace('environment": "dev"', f'environment": "{tag}"'))
         policy["Statement"] = [s for s in policy["Statement"] if s.get("Sid") not in dropped]
         size = len(json.dumps(policy, separators=(",", ":")))  # IAM counts the policy without its spaces
@@ -140,84 +124,116 @@ def bootstrap() -> None:
     print(f"state bucket ready; Terraform set up for {ENVIRONMENT}")
 
 
-def apply(awake: bool) -> None:
-    stack("apply", "-input=false", "-auto-approve", VARS, f"-var=awake={str(awake).lower()}")
+def package() -> None:
+    if ARGS.keep_package and PACKAGE.exists():
+        return
+    subprocess.run([sys.executable, str(HERE / "package.py")], check=True)
 
 
-def build() -> None:
-    """The whole environment from the code, in its sleeping shape. Then, in dev: the PF profile (secret_store.py),
-    an image from the pipeline, and wake."""
-    if SETTINGS.get("github_subject_prefix") and GITHUB not in stack("state", "list", capture=True).split():
-        account = aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
-        provider = f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com"
-        try:
-            aws("iam", "get-open-id-connect-provider", "--open-id-connect-provider-arn", provider)
-            stack("import", "-input=false", VARS, "-var=awake=false", GITHUB, provider)  # left by a teardown
-        except subprocess.CalledProcessError:
-            pass  # a first build: Terraform creates it
-    apply(awake=False)
-    print(f"built, asleep, at {output('url')}")
+def database() -> dict | None:
+    try:
+        found = aws("rds", "describe-db-clusters", "--db-cluster-identifier", DATABASE, "--output", "json")
+    except subprocess.CalledProcessError:
+        return None
+    return json.loads(found)["DBClusters"][0]
+
+
+def make_database() -> None:
+    """The database, if there is none yet: Aurora PostgreSQL Serverless reached over Aurora's internet access
+    gateway with IAM sign-in, which pauses when idle (docs/lambda-plan.md, L3). Made here because Terraform's AWS
+    provider cannot yet make one; Terraform reads it (stack/database.tf)."""
+    scaling = (
+        f"MinCapacity=0,MaxCapacity={SETTINGS.get('database_max_capacity', 4)},"
+        f"SecondsUntilAutoPause={SETTINGS.get('database_pause_seconds', 300)}"
+    )
+    tags = ["Key=project,Value=ucp", f"Key=environment,Value={SETTINGS.get('environment', 'prod')}"]
+    if not database():
+        print("making the database (a few minutes)", flush=True)
+        aws(
+            "rds", "create-db-cluster", "--db-cluster-identifier", DATABASE, "--engine", "aurora-postgresql",
+            "--with-express-configuration", "--master-username", "ucp", "--database-name", "ucp",
+            "--serverless-v2-scaling-configuration", scaling, "--tags", *tags,
+        )  # fmt: skip
+    aws("rds", "wait", "db-cluster-available", "--db-cluster-identifier", DATABASE)
+    # Settings that may change later, and those the short way of making it does not take: set them every time.
+    protect = "--deletion-protection" if PROTECTED else "--no-deletion-protection"
+    aws(
+        "rds", "modify-db-cluster", "--db-cluster-identifier", DATABASE, "--apply-immediately", protect,
+        "--serverless-v2-scaling-configuration", scaling, "--backup-retention-period", "7",
+    )  # fmt: skip
+    aws("rds", "wait", "db-cluster-available", "--db-cluster-identifier", DATABASE)
+
+
+def adopt_github() -> None:
+    """GitHub's sign-in is one per account, and a teardown leaves it (the deploying user may not delete it)."""
+    if not SETTINGS.get("github_subject_prefix") or GITHUB in stack("state", "list", capture=True).split():
+        return
+    account = aws("sts", "get-caller-identity", "--query", "Account", "--output", "text")
+    provider = f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com"
+    try:
+        aws("iam", "get-open-id-connect-provider", "--open-id-connect-provider-arn", provider)
+        stack("import", "-input=false", *VARS, GITHUB, provider)
+    except subprocess.CalledProcessError:
+        pass  # a first build: Terraform creates it
+
+
+def up() -> None:
+    package()
+    make_database()
+    adopt_github()
+    stack("apply", "-input=false", "-auto-approve", *VARS)
+    subprocess.run([sys.executable, str(HERE / "deploy.py"), "--by", "stack.py up"], check=True)
+    outputs = json.loads(stack("output", "-json", capture=True))
+    print(f"chat at    {outputs['url']['value']}")
+    print(f"console at {outputs['console_url']['value']}")
 
 
 def teardown() -> None:
     if GITHUB in stack("state", "list", capture=True).split():
-        stack("state", "rm", GITHUB)  # the deploying user may not delete it; build adopts it again
-    stack("destroy", "-input=false", "-auto-approve", VARS, "-var=awake=false")
+        stack("state", "rm", GITHUB)  # the deploying user may not delete it; up adopts it again
+    if not PACKAGE.exists():  # Terraform reads the package even to remove what runs it
+        package()
+    stack("destroy", "-input=false", "-auto-approve", *VARS)
+    if found := database():
+        if PROTECTED:
+            sys.exit("the database is kept: set protect_data to false and run up, then teardown again")
+        for member in found["DBClusterMembers"]:
+            aws("rds", "delete-db-instance", "--db-instance-identifier", member["DBInstanceIdentifier"])
+        aws("rds", "delete-db-cluster", "--db-cluster-identifier", DATABASE, "--skip-final-snapshot")
     print("torn down: only Terraform's state bucket remains")
-
-
-def wake() -> None:
-    state = database_state()
-    while state == "stopping":  # put to sleep a moment ago: it must finish stopping before it can start again
-        time.sleep(15)
-        state = database_state()
-    if state == "stopped":
-        print("starting the database (about 5 minutes)")
-        aws("rds", "start-db-instance", "--db-instance-identifier", DATABASE)
-    if state != "absent":
-        aws("rds", "wait", "db-instance-available", "--db-instance-identifier", DATABASE)
-    apply(awake=True)
-    subprocess.run([sys.executable, str(HERE / "deploy.py"), "--by", f"stack.py {ARGS.command}"], check=True)
-    print(f"awake at {output('url')}")
-    print(f"console at {output('console_url')}")
-
-
-def sleep() -> None:
-    apply(awake=False)
-    if database_state() == "available":
-        aws("rds", "stop-db-instance", "--db-instance-identifier", DATABASE)
-    print("asleep: the address, the data and the secrets stay; nothing else runs")
 
 
 def answers(url: str) -> str:
     try:
-        with urllib.request.urlopen(f"{url}/healthz", timeout=10) as response:  # noqa: S310 Terraform's https address
+        with urllib.request.urlopen(f"{url}/healthz", timeout=30) as response:  # noqa: S310 Terraform's https address
             return f"answering ({response.status})"
     except urllib.error.HTTPError as error:
-        return "asleep" if error.code == 503 else f"not answering ({error.code})"
+        return f"not answering ({error.code})"
     except OSError as error:
         return f"not answering ({error})"
 
 
+def database_state() -> str:
+    found = database()
+    if not found:
+        return "none yet"
+    now = datetime.now(UTC)
+    asked = [
+        "cloudwatch", "get-metric-statistics", "--namespace", "AWS/RDS", "--metric-name", "ServerlessDatabaseCapacity",
+        "--dimensions", f"Name=DBClusterIdentifier,Value={DATABASE}", "--statistics", "Maximum", "--period", "300",
+        "--start-time", (now - timedelta(minutes=10)).isoformat(), "--end-time", now.isoformat(), "--output", "json",
+    ]  # fmt: skip
+    points = sorted(json.loads(aws(*asked))["Datapoints"], key=lambda point: point["Timestamp"])
+    capacity = points[-1]["Maximum"] if points else None
+    running = "paused" if capacity == 0 else "awake" if capacity else "no reading yet"
+    return f"{found['Status']}, {running}" + (f" ({capacity:g} capacity units)" if capacity else "")
+
+
 def status() -> None:
     outputs = json.loads(stack("output", "-json", capture=True) or "{}")
-    services = json.loads(
-        aws(
-            "ecs",
-            "describe-services",
-            "--cluster",
-            f"{NAME}-cluster",
-            "--services",
-            f"{NAME}-gateway",
-            "--output",
-            "json",
-        )
-    )["services"]
-    running = next((s["runningCount"] for s in services if s["status"] == "ACTIVE"), 0)
-    for label, key in (("address", "url"), ("console", "console_url")):
+    for label, key in (("chat", "url"), ("console", "console_url")):
         url = outputs.get(key, {}).get("value")
         print(f"{label + ':':9} {url} ({answers(url)})" if url else f"{label + ':':9} not built")
-    print(f"awake:    {outputs.get('awake', {}).get('value', False)} (gateway tasks running: {running})")
     print(f"database: {database_state()}")
 
 
@@ -231,8 +247,9 @@ def admin() -> None:
 
 if __name__ == "__main__":
     if ARGS.command == "plan":
-        stack("plan", "-input=false", VARS, f"-var=awake={str(not ARGS.asleep).lower()}")
+        package()
+        stack("plan", "-input=false", *VARS)
     else:
-        run = {"policies": policies, "bootstrap": bootstrap, "up": wake, "wake": wake, "sleep": sleep}
-        run |= {"status": status, "admin": admin, "build": build, "teardown": teardown}
+        run = {"policies": policies, "bootstrap": bootstrap, "package": package, "up": up, "status": status}
+        run |= {"admin": admin, "teardown": teardown}
         run[ARGS.command]()

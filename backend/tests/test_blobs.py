@@ -79,8 +79,9 @@ async def test_a_bucket_that_cannot_be_reached_or_refuses_is_unavailable(fake_bu
         nowhere = Blobs("test-files", "eu-west-2", client, "http://127.0.0.1:9")
         with pytest.raises(BlobsUnavailable):
             await nowhere.get("incoming/c/f")
-        missing = Blobs("test-files", "eu-west-2", client, fake_bucket.endpoint)
         with pytest.raises(BlobsUnavailable):
-            await missing.verdict("incoming/never/there")  # the bucket answers 404 for its tags
+            await nowhere.verdict("incoming/c/f")
+        there = Blobs("test-files", "eu-west-2", client, fake_bucket.endpoint)
+        assert await there.verdict("incoming/never/there") == "missing"  # no such object: not a failure of the bucket
         with pytest.raises(BlobsUnavailable):
-            await missing.keep("incoming/never/there", "files/never/there")
+            await there.keep("incoming/never/there", "files/never/there")

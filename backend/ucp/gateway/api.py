@@ -330,7 +330,8 @@ async def start_upload(
 
 
 async def _verdict(blobs: Blobs, key: str) -> str | None:
-    """The scan's verdict on an uploaded file, waited for up to SCAN_WAIT seconds; None if it has none by then."""
+    """The scan's verdict on an uploaded file (or that no such file waits), waited for up to SCAN_WAIT seconds;
+    None if it has none by then."""
     for _ in range(SCAN_WAIT):
         if found := await blobs.verdict(key):
             return found
@@ -357,24 +358,26 @@ async def keep_file(
         raise Problem("not_found")
     incoming, kept_at = f"incoming/{conversation_id}/{body.upload}", _kept(conversation_id, body.upload)
     try:
-        data = await blobs.get(incoming)
-        # Kept on an earlier try that then could not record it: scanned already, so only the record is missing.
-        scanned = data is None and (data := await blobs.get(kept_at)) is not None
+        # The verdict first: the bucket lets nothing but the scan read a file the scan has not passed.
+        verdict = await _verdict(blobs, incoming)
+        if verdict is None:  # fails closed: a file nothing has scanned yet is not kept
+            raise Problem("assistant_unavailable", retryable=True, retry_after=3)
+        if verdict in ("unsafe", "failed"):
+            await blobs.delete(incoming)
+            log.warning("an upload to widget %s was refused: the scan said %s", session.widget_id, verdict)
+            raise Problem("unsafe_file" if verdict == "unsafe" else "assistant_unavailable")
+        # Not waiting there: nothing was uploaded under this ID, or an earlier try kept it and then could not
+        # record it. That one is scanned already, so only the record is missing.
+        at = incoming if verdict == "clean" else kept_at
+        data = await blobs.get(at)
         if data is None:
-            raise Problem("invalid_request")  # nothing was uploaded under this ID, or it was refused before
+            raise Problem("invalid_request")
         try:
             clean, kind = files.checked(body.name, data)
         except ValueError as error:
-            await blobs.delete(incoming)
+            await blobs.delete(at)
             raise Problem("invalid_request") from error
-        if not scanned:
-            verdict = await _verdict(blobs, incoming)
-            if verdict is None:  # fails closed: a file nothing has scanned yet is not kept
-                raise Problem("assistant_unavailable", retryable=True, retry_after=3)
-            if verdict != "clean":
-                await blobs.delete(incoming)
-                log.warning("an upload to widget %s was refused: the scan said %s", session.widget_id, verdict)
-                raise Problem("unsafe_file" if verdict == "unsafe" else "assistant_unavailable")
+        if at == incoming:
             await blobs.keep(incoming, kept_at)
     except (BlobsUnavailable, NoCredentials) as error:
         log.error("an upload to widget %s could not be checked: %s", session.widget_id, error)

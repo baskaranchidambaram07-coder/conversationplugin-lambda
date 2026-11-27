@@ -1,7 +1,7 @@
-# Dev only (github_subject_prefix). How the GitHub pipeline deploys without stored keys: GitHub signs each run's identity, and only runs on the named
-# branches of this repository may take the deploy role. The role can push images, register releases, run one-off
-# tasks (migrations, publishing the widget file, the PF check), roll the service, and read the smoke widget's
-# secret. Nothing else, and never beyond the project's permissions boundary.
+# Dev only (github_subject_prefix). How the GitHub pipeline deploys without stored keys: GitHub signs each run's
+# identity, and only runs on the named branches of this repository may take the deploy role. The role can upload a
+# package, give it to the three functions, run the one-off jobs (migrations, publishing the widget file, the PF
+# check) and read the smoke widget's secret. Nothing else, and never beyond the project's permissions boundary.
 
 resource "aws_iam_openid_connect_provider" "github" {
   count          = var.github_subject_prefix == null ? 0 : 1
@@ -34,44 +34,29 @@ resource "aws_iam_role" "deploy" {
 
 resource "aws_iam_role_policy" "deploy" {
   count = var.github_subject_prefix == null ? 0 : 1
-  name  = "deploy-the-gateway"
+  name  = "release-the-functions"
   role  = aws_iam_role.deploy[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      { Effect = "Allow", Action = ["ecr:GetAuthorizationToken", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"], Resource = "*" },
+      { Effect = "Allow", Action = "s3:ListAllMyBuckets", Resource = "*" }, # to find the code bucket by its name
+      { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = "${aws_s3_bucket.code.arn}/*" },
       {
         Effect = "Allow"
         Action = [
-          "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
-          "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories",
-          "ecr:DescribeImages", "ecr:DescribeImageScanFindings",
+          "lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration",
+          "lambda:InvokeFunction",
         ]
-        Resource = aws_ecr_repository.gateway.arn
+        Resource = [
+          aws_lambda_function.gateway.arn, aws_lambda_function.admin.arn, aws_lambda_function.ops.arn,
+        ]
       },
       {
+        # The smoke widget's secret, and the public addresses to run the smoke suite against.
         Effect   = "Allow"
-        Action   = ["ecs:DescribeServices", "ecs:UpdateService"]
-        Resource = "arn:aws:ecs:${var.region}:*:service/${aws_ecs_cluster.main.name}/${var.name}-gateway"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = [aws_secretsmanager_secret.host_secrets.arn, aws_secretsmanager_secret.settings.arn]
       },
-      {
-        Effect   = "Allow"
-        Action   = "ecs:RunTask"
-        Resource = "arn:aws:ecs:${var.region}:*:task-definition/${aws_ecs_task_definition.gateway.family}:*"
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ecs:DescribeTasks"]
-        Resource = "arn:aws:ecs:${var.region}:*:task/${aws_ecs_cluster.main.name}/*"
-      },
-      {
-        Effect    = "Allow"
-        Action    = "iam:PassRole"
-        Resource  = [aws_iam_role.execution.arn, aws_iam_role.task.arn]
-        Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
-      },
-      { Effect = "Allow", Action = "logs:GetLogEvents", Resource = "${aws_cloudwatch_log_group.gateway.arn}:*" },
-      { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.host_secrets.arn },
     ]
   })
 }

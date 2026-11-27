@@ -1,0 +1,226 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadForPlanning",
+      "Effect": "Allow",
+      "Action": [
+        "rds:Describe*",
+        "rds:ListTagsForResource",
+        "logs:DescribeLogGroups",
+        "logs:ListTagsForResource",
+        "cloudwatch:Describe*",
+        "cloudwatch:Get*",
+        "cloudwatch:List*",
+        "secretsmanager:ListSecrets",
+        "secretsmanager:GetRandomPassword",
+        "s3:ListAllMyBuckets",
+        "iam:ListOpenIDConnectProviders",
+        "ec2:DescribeAvailabilityZones",
+        "lambda:GetAccountSettings",
+        "guardduty:ListMalwareProtectionPlans"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ProjectNamedResources",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:*",
+        "rds:*",
+        "logs:*",
+        "secretsmanager:*",
+        "s3:*",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:lambda:us-east-1:*:function:ucp-dev-fn-*",
+        "arn:aws:rds:us-east-1:*:cluster:ucp-dev-fn-*",
+        "arn:aws:rds:us-east-1:*:db:ucp-dev-fn-*",
+        "arn:aws:rds:us-east-1:*:cluster-pg:default*",
+        "arn:aws:rds:us-east-1:*:pg:default*",
+        "arn:aws:rds:us-east-1:*:subgrp:default*",
+        "arn:aws:rds:us-east-1:*:cluster-snapshot:ucp-dev-fn-*",
+        "arn:aws:logs:us-east-1:*:log-group:/ucp-dev-fn/*",
+        "arn:aws:secretsmanager:us-east-1:*:secret:ucp-dev-fn/*",
+        "arn:aws:s3:::ucp-dev-fn-*",
+        "arn:aws:cloudwatch:us-east-1:*:alarm:ucp-dev-fn-*"
+      ]
+    },
+    {
+      "Sid": "WebAdapterLayer",
+      "Effect": "Allow",
+      "Action": "lambda:GetLayerVersion",
+      "Resource": "arn:aws:lambda:us-east-1:*:layer:LambdaAdapterLayerArm64:*"
+    },
+    {
+      "Sid": "ContentDelivery",
+      "Effect": "Allow",
+      "Action": "cloudfront:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "FileScan",
+      "Effect": "Allow",
+      "Action": [
+        "guardduty:CreateMalwareProtectionPlan",
+        "guardduty:GetMalwareProtectionPlan",
+        "guardduty:UpdateMalwareProtectionPlan",
+        "guardduty:DeleteMalwareProtectionPlan",
+        "guardduty:TagResource",
+        "guardduty:UntagResource",
+        "guardduty:ListTagsForResource"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "ConsoleSignInPoolCreate",
+      "Effect": "Allow",
+      "Action": "cognito-idp:CreateUserPool",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/project": "ucp",
+          "aws:RequestTag/environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ConsoleSignInProjectPools",
+      "Effect": "Allow",
+      "Action": "cognito-idp:*",
+      "Resource": "arn:aws:cognito-idp:us-east-1:*:userpool/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/project": "ucp",
+          "aws:ResourceTag/environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "ConsoleSignInLookups",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:ListUserPools",
+        "cognito-idp:DescribeUserPoolDomain"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ProjectRolesReadAndTidy",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:DeleteRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/ucp-dev-fn-*"
+    },
+    {
+      "Sid": "ProjectRolesMustCarryBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:PutRolePermissionsBoundary"
+      ],
+      "Resource": "arn:aws:iam::*:role/ucp-dev-fn-*",
+      "Condition": {
+        "ArnLike": {
+          "iam:PermissionsBoundary": "arn:aws:iam::*:policy/ucp-dev-fn-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "PassProjectRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::*:role/ucp-dev-fn-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "lambda.amazonaws.com",
+            "malware-protection-plan.guardduty.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::*:role/aws-service-role/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": "rds.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "DatabaseSignIn",
+      "Effect": "Allow",
+      "Action": "rds-db:connect",
+      "Resource": "arn:aws:rds-db:us-east-1:*:dbuser:*/ucp"
+    },
+    {
+      "Sid": "SpeechInTheDeploymentsRegion",
+      "Effect": "Allow",
+      "Action": [
+        "polly:SynthesizeSpeech",
+        "transcribe:StartStreamTranscriptionWebSocket"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "GitHubSignIn",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateOpenIDConnectProvider",
+        "iam:GetOpenIDConnectProvider",
+        "iam:TagOpenIDConnectProvider"
+      ],
+      "Resource": "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com"
+    },
+    {
+      "Sid": "InspectOwnAccess",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetUser",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListUserPolicies",
+        "iam:SimulatePrincipalPolicy"
+      ],
+      "Resource": "arn:aws:iam::*:user/service-commandline-user"
+    },
+    {
+      "Sid": "ReadProjectPolicies",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListPolicyVersions"
+      ],
+      "Resource": "arn:aws:iam::*:policy/ucp-dev-fn-*"
+    }
+  ]
+}

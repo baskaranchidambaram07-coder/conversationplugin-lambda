@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that the deploying identity has the access in ucp-dev-deployer-policy.json and nothing wider.
+# Checks that the deploying identity has the access in ucp-dev-fn-deployer.json and nothing wider.
 # Creates nothing: it asks IAM to evaluate each action. Run it after the policies are attached.
 set -uo pipefail
 
@@ -24,37 +24,38 @@ check() {
   if [ "$got" = "$want" ]; then echo "ok    $want  $action"; else echo "WRONG wanted $want, got $decision  $action on $resource"; failures=$((failures + 1)); fi
 }
 
-region="ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string"
-boundary="ContextKeyName=iam:PermissionsBoundary,ContextKeyValues=arn:aws:iam::$account:policy/ucp-dev-boundary,ContextKeyType=string"
+regiregion="ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string"
+boundary="ContextKeyName=iam:PermissionsBoundary,ContextKeyValues=arn:aws:iam::$account:policy/ucp-dev-fn-boundary,ContextKeyType=string"
+to_lambda="ContextKeyName=iam:PassedToService,ContextKeyValues=lambda.amazonaws.com,ContextKeyType=string"
 to_ecs="ContextKeyName=iam:PassedToService,ContextKeyValues=ecs-tasks.amazonaws.com,ContextKeyType=string"
 
 echo "== needed for the development environment"
-check allowed ecs:CreateCluster "arn:aws:ecs:us-east-1:$account:cluster/ucp-dev-main"
-check allowed ecs:CreateService "arn:aws:ecs:us-east-1:$account:service/ucp-dev-main/ucp-dev-gateway"
-check allowed ecr:CreateRepository "arn:aws:ecr:us-east-1:$account:repository/ucp-dev-gateway"
-check allowed elasticloadbalancing:CreateLoadBalancer "arn:aws:elasticloadbalancing:us-east-1:$account:loadbalancer/app/ucp-dev-gateway/0"
-check allowed ec2:GetSecurityGroupsForVpc "arn:aws:ec2:us-east-1:$account:vpc/vpc-0"  # checked when a load balancer is created
-check allowed rds:CreateDBInstance "arn:aws:rds:us-east-1:$account:db:ucp-dev-main"
-check allowed secretsmanager:CreateSecret "arn:aws:secretsmanager:us-east-1:$account:secret:ucp-dev/pf-AbCdEf"
-check allowed s3:CreateBucket "arn:aws:s3:::ucp-dev-assets-$account"
-check allowed logs:CreateLogGroup "arn:aws:logs:us-east-1:$account:log-group:/ucp-dev/gateway"
-check allowed ec2:CreateVpc "*" "$region"
-check allowed ec2:CreateSecurityGroup "*" "$region"
+check allowed lambda:CreateFunction "arn:aws:lambda:us-east-1:$account:function:ucp-dev-fn-gateway"
+check allowed lambda:CreateFunctionUrlConfig "arn:aws:lambda:us-east-1:$account:function:ucp-dev-fn-gateway"
+check allowed lambda:GetLayerVersion "arn:aws:lambda:us-east-1:$account:layer:LambdaAdapterLayerArm64:30"
+check allowed rds:CreateDBCluster "arn:aws:rds:us-east-1:$account:cluster:ucp-dev-fn-database"
+check allowed rds:EnableInternetAccessGateway "arn:aws:rds:us-east-1:$account:cluster:ucp-dev-fn-database"
+check allowed rds-db:connect "arn:aws:rds-db:us-east-1:$account:dbuser:cluster-EXAMPLE/ucp"
+check allowed secretsmanager:CreateSecret "arn:aws:secretsmanager:us-east-1:$account:secret:ucp-dev-fn/settings-AbCdEf"
+check allowed s3:CreateBucket "arn:aws:s3:::ucp-dev-fn-files-0a1b2c3d"
+check allowed logs:CreateLogGroup "arn:aws:logs:us-east-1:$account:log-group:/ucp-dev-fn/gateway"
+check allowed guardduty:CreateMalwareProtectionPlan "*" "$region"
 check allowed cloudfront:CreateDistribution "*"
-check allowed iam:CreateRole "arn:aws:iam::$account:role/ucp-dev-task" "$boundary"
-check allowed iam:PassRole "arn:aws:iam::$account:role/ucp-dev-task" "$to_ecs"
+check allowed iam:CreateRole "arn:aws:iam::$account:role/ucp-dev-fn-gateway" "$boundary"
+check allowed iam:PassRole "arn:aws:iam::$account:role/ucp-dev-fn-gateway" "$to_lambda"
 check allowed polly:SynthesizeSpeech "*" "$region"  # voice (M11), tried from this machine with UCP_SPEECH=aws
 check allowed transcribe:StartStreamTranscriptionWebSocket "*" "$region"
 
 echo "== must stay out of reach"
-check denied iam:CreateRole "arn:aws:iam::$account:role/ucp-dev-task"
+check denied iam:CreateRole "arn:aws:iam::$account:role/ucp-dev-fn-gateway"
 check denied iam:CreateRole "arn:aws:iam::$account:role/something-else" "$boundary"
+check denied iam:PassRole "arn:aws:iam::$account:role/ucp-dev-fn-gateway" "$to_ecs"
 check denied iam:CreateUser "arn:aws:iam::$account:user/anyone"
 check denied iam:AttachUserPolicy "$me"
 check denied s3:DeleteBucket "arn:aws:s3:::another-teams-bucket"
 check denied secretsmanager:GetSecretValue "arn:aws:secretsmanager:us-east-1:$account:secret:another-teams-secret-AbCdEf"
-check denied rds:DeleteDBInstance "arn:aws:rds:us-east-1:$account:db:another-teams-database"
-check denied ecs:DeleteCluster "arn:aws:ecs:us-east-1:$account:cluster/another-teams-cluster"
+check denied rds:DeleteDBCluster "arn:aws:rds:us-east-1:$account:cluster:another-teams-database"
+check denied lambda:DeleteFunction "arn:aws:lambda:us-east-1:$account:function:another-teams-function"
 
-echo
+
 [ "$failures" = 0 ] && echo "All checks passed." || { echo "$failures check(s) did not match."; exit 1; }

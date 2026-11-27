@@ -10,6 +10,7 @@ handler, for the one-off jobs the scripts in infra/aws run.
 
 import contextlib
 import io
+import json
 import os
 import runpy
 import sys
@@ -27,15 +28,22 @@ SECRETS = {
 # copies the visitor's own to this header first (infra/aws/stack/edge.tf).
 FORWARDED = b"x-ucp-authorization"
 JOBS = ("ucp.migrate", "ucp.widgets", "ucp.admin", "ucp.pf")
+PREPARED = "UCP_PREPARED"  # set once an instance has read its secrets, so a second job in it does not read again
 
 
 def prepare() -> None:
     """Reads the deployment's secrets into the settings the app reads, once per instance: Lambda cannot inject
-    them as a container platform does."""
+    them as a container platform does. With them come the settings known only once everything is built, such as
+    the public addresses (infra/aws/stack/secrets.tf). A setting already in the environment is left as it is."""
     prefix = os.environ.get("UCP_SECRETS_FROM")
-    for name, setting in SECRETS.items() if prefix else ():
+    if not prefix or PREPARED in os.environ:
+        return
+    for name, setting in SECRETS.items():
         if setting not in os.environ:
             os.environ[setting] = aws.secret(f"{prefix}/{name}", aws.region())
+    for setting, value in json.loads(aws.secret(f"{prefix}/settings", aws.region())).items():
+        os.environ.setdefault(setting, value)
+    os.environ[PREPARED] = "1"
 
 
 class Edge:

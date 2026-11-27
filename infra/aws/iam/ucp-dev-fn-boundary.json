@@ -1,0 +1,64 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ProjectNamedResources",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "s3:*",
+        "secretsmanager:GetSecretValue",
+        "lambda:UpdateFunctionCode",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:InvokeFunction"
+      ],
+      "Resource": [
+        "arn:aws:logs:us-east-1:*:log-group:/ucp-dev-fn/*",
+        "arn:aws:s3:::ucp-dev-fn-*",
+        "arn:aws:secretsmanager:us-east-1:*:secret:ucp-dev-fn/*",
+        "arn:aws:lambda:us-east-1:*:function:ucp-dev-fn-*"
+      ]
+    },
+    {
+      "Sid": "DatabaseSignIn",
+      "Effect": "Allow",
+      "Action": "rds-db:connect",
+      "Resource": "arn:aws:rds-db:us-east-1:*:dbuser:*/ucp"
+    },
+    {
+      "Sid": "SpeechInTheDeploymentsRegion",
+      "Effect": "Allow",
+      "Action": [
+        "polly:SynthesizeSpeech",
+        "transcribe:StartStreamTranscriptionWebSocket"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    },
+    {
+      "Sid": "ScanNewFiles",
+      "Effect": "Allow",
+      "Action": [
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:DescribeRule",
+        "events:ListTargetsByRule"
+      ],
+      "Resource": "arn:aws:events:us-east-1:*:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
+    },
+    {
+      "Sid": "FindTheCodeBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListAllMyBuckets",
+      "Resource": "*"
+    }
+  ]
+}

@@ -3,18 +3,17 @@
     python infra/aws/console_admin.py EMAIL [--label NAME] [--pool-only]
 
 Adds them to the console's Cognito user pool, which emails them a temporary password, and makes them a platform
-administrator (python -m ucp.admin first-administrator) in a task of its own with the newest release. At their first
+administrator (python -m ucp.admin first-administrator) as a one-off job in the ops function. At their first
 sign-in, at the console's address, they choose a password and set up an authenticator app. With --pool-only they are
 only added to the pool, and their user ID is printed: a customer's administrator or viewer, whose role a platform
-administrator then gives through the admin API (POST /admin/v1/administrators). Run it while the environment is
-awake. Prints no secret or account number.
+administrator then gives through the admin API (POST /admin/v1/administrators). Prints no secret or account number.
 """
 
 import argparse
 import subprocess
 import sys
 
-from deploy import CLUSTER, FAMILY, NAME, SERVICE, aws, once
+from deploy import NAME, aws, job, late_settings
 
 POOL = f"{NAME}-admins"
 
@@ -53,27 +52,13 @@ def subject(pool: str, email: str) -> str:
 
 
 def main(email: str, label: str | None, pool_only: bool) -> None:
-    services = aws("ecs", "describe-services", "--cluster", CLUSTER, "--services", SERVICE)["services"]
-    service = next((s for s in services if s["status"] == "ACTIVE"), None)
-    if not service:
-        sys.exit("the environment is asleep: wake it first (python infra/aws/stack.py wake)")
-    definition = aws("ecs", "describe-task-definition", "--task-definition", FAMILY)["taskDefinition"]
-    admin = next((c for c in definition["containerDefinitions"] if c["name"] == "admin"), None)
-    if not admin:
-        sys.exit("the newest release has no admin container: release a newer version first")
-    settings = {item["name"]: item["value"] for item in admin["environment"]}
     user = subject(pool_id(), email)
     print(f"their user ID (sub): {user}")
     if pool_only:
         return
-    once(
-        definition["taskDefinitionArn"],
-        service["networkConfiguration"]["awsvpcConfiguration"],
-        ["python", "-m", "ucp.admin", "first-administrator", user, "--label", label or email],
-        "making them a platform administrator",
-        {"UCP_ADMIN_ISSUER": settings["UCP_ADMIN_ISSUER"]},
-    )
-    print(f"they sign in at {settings['UCP_ADMIN_ORIGINS']}")
+    made = ("ucp.admin", "first-administrator", user, "--label", label or email, "--by", "console_admin.py")
+    job("making them a platform administrator", *made)
+    print(f"they sign in at {late_settings()['UCP_ADMIN_ORIGINS']}")
 
 
 if __name__ == "__main__":

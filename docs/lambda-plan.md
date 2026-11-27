@@ -164,8 +164,8 @@ platform did, so the entry reads them once per instance and sets the same `UCP_*
 - [x] Backend: Lambda entry (secrets, headers, connections), `ops` function
 - [ ] Chat: upload in three steps, voice straight to Transcribe, body hash
 - [ ] Console: redesign
-- [ ] Infrastructure: Terraform, IAM policies, packaging, scripts
-- [ ] Pipeline: CI and deploy for this repository
-- [ ] Guides: setup, tech stack, costs, threat model
+- [x] Infrastructure: Terraform, IAM policies, packaging, scripts (validated; not yet built on AWS)
+- [ ] Pipeline: CI written, not yet run; its own release to dev is a later step
+- [ ] Guides: setup, tech stack and costs done; threat model and voice guide to follow
 - [ ] Pushed to GitHub, pipeline green
 - [ ] Built on AWS dev, smoke suite passing (needs section 6, step 1)

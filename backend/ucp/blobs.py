@@ -15,7 +15,7 @@ import httpx2
 from ucp import aws
 
 VERDICT = "GuardDutyMalwareScanStatus"  # the tag GuardDuty writes on a scanned object
-Verdict = Literal["clean", "unsafe", "failed"]
+Verdict = Literal["clean", "unsafe", "failed", "missing"]
 _VERDICTS: dict[str, Verdict] = {"NO_THREATS_FOUND": "clean", "THREATS_FOUND": "unsafe", "UNSUPPORTED": "unsafe"}
 
 
@@ -78,8 +78,11 @@ class Blobs:
             raise BlobsUnavailable(f"DELETE answered {reply.status_code}")
 
     async def verdict(self, key: str) -> Verdict | None:
-        """What the scan found: clean, unsafe (malware, or a file it cannot read), failed, or None while it runs."""
+        """What the scan found: clean, unsafe (malware, or a file it cannot read), failed, or None while it runs.
+        Missing when there is no such object."""
         reply = await self._call("GET", key, "?tagging")
+        if reply.status_code == 404:
+            return "missing"
         if reply.status_code != 200:
             raise BlobsUnavailable(f"tagging answered {reply.status_code}")
         tags = dict(re.findall(r"<Key>([^<]+)</Key>\s*<Value>([^<]*)</Value>", reply.text))
