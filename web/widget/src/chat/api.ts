@@ -34,6 +34,14 @@ export class Failure extends Error {
 const JSON_TYPE = { "content-type": "application/json" };
 const before = (cursor?: string | null) => (cursor ? `?before=${encodeURIComponent(cursor)}` : "");
 
+/** A body's SHA-256 in hex. On AWS the request is signed on its way to the gateway, and the signature needs it
+ *  (docs/lambda-plan.md, L2). */
+export async function sha256(body: string | Blob): Promise<string> {
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body) : await body.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export type Api = ReturnType<typeof gateway>;
 
 /**
@@ -46,9 +54,11 @@ export function gateway(widgetId: string, hostToken: () => Promise<string | null
   let signedIn = false;
 
   async function call(path: string, init: RequestInit = {}): Promise<Response> {
+    const body = init.body as string | Blob | null | undefined; // all this file sends
+    const headers = body == null ? init.headers : { ...init.headers, "x-amz-content-sha256": await sha256(body) };
     let response: Response;
     try {
-      response = await fetcher(path, { ...init, credentials: "omit" });
+      response = await fetcher(path, { ...init, headers, credentials: "omit" });
     } catch (error) {
       if ((error as Error).name === "AbortError") throw error; // the visitor pressed stop
       throw new Failure(0, null);

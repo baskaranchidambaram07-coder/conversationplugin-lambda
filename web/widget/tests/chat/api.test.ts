@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 
-import { Failure, gateway } from "../../src/chat/api";
+import { Failure, gateway, sha256 } from "../../src/chat/api";
 
 const expired = () =>
   Response.json(
@@ -133,4 +133,19 @@ test("the speech service's address for one utterance is asked for with the sessi
   expect(await gateway("w_1", async () => null, fetcher).listen("hi-IN")).toEqual(link);
   expect(calls()[1]).toEqual(["/v1/voice/listen", "Bearer s_1"]);
   expect(JSON.parse(mock.mock.calls[1]?.[1]?.body as string)).toEqual({ language: "hi-IN" });
+});
+
+test("a call with a body names the body's SHA-256, which the signing on AWS needs; a call without one does not", async () => {
+  const { fetcher, mock } = scripted(() => Response.json(conversation), () => Response.json({ projects: [] }));
+  const api = gateway("w_1", async () => null, fetcher);
+  await api.conversation("p_1");
+  await api.projects();
+
+  const sent = mock.mock.calls.map(([, init]) => [init?.body, (init?.headers as Record<string, string>)["x-amz-content-sha256"]]);
+  expect(sent).toEqual([
+    ['{"widget_id":"w_1","host_token":null}', "6927001a56f190056f0a380afb798f420b0f6a79b007984094c76414fd6625a9"],
+    ['{"project_id":"p_1"}', "523b53e714ab09ab011dd14cb4575c3aed81db7a7e0c03115705766e605561da"],
+    [undefined, undefined],
+  ]);
+  expect(await sha256(new Blob(["abc"]))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });

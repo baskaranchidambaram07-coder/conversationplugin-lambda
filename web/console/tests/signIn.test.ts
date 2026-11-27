@@ -91,3 +91,24 @@ test("the API carries the token, and a refusal comes back as the API's problem w
   signOut();
   await expect(call("GET", "/me")).rejects.toMatchObject({ problem: { code: "sign_in_required" } });
 });
+
+test("a call with a body names the body's SHA-256, which the signing on AWS needs; a call without one does not", async () => {
+  await signIn();
+  const fetched = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetched);
+  const picture = new Blob([Uint8Array.of(137, 80, 78, 71)], { type: "image/png" });
+
+  await call("PUT", "/widgets/w_1/draft", { revision: 0 });
+  await call("POST", "/tenants/t_1/images", picture);
+  await call("GET", "/me");
+
+  const sent = (fetched.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => {
+    const { authorization, ...rest } = init.headers as Record<string, string>;
+    return [init.body, rest];
+  });
+  expect(sent).toEqual([
+    ['{"revision":0}', { "content-type": "application/json", "x-amz-content-sha256": "76555e7277c45c78047b8351081c3bdee9d6ca07043997134227c0df3d9d18d4" }],
+    [picture, { "content-type": "image/png", "x-amz-content-sha256": "0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543" }],
+    [undefined, {}],
+  ]);
+});
