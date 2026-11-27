@@ -3,7 +3,7 @@
 import pytest
 
 from tests.test_public import PUBLIC, document
-from ucp.widgets import problems
+from ucp.widgets import parse, problems
 
 GOOD_SITES = [
     "https://www.example.ac.uk",
@@ -66,3 +66,15 @@ def test_every_problem_in_a_file_is_reported_at_once_naming_the_widget_and_the_f
         ["w_worse", "public.title"],
     ]
     assert problems({"w_bad": document(sign_in="signed_in")})[0].endswith("needs its identity settings")
+
+
+def test_a_draft_may_wait_for_its_sites_and_for_nothing_else():
+    siteless = {"w_1": document(allowed_domains=[])}
+
+    assert problems(siteless) == ["w_1: allowed_domains: Value error, name at least one site that may show the chat"]
+    assert problems(siteless, draft=True) == []
+    assert len(problems({"w_1": document(allowed_domains=["https://*.com"])}, draft=True)) == 1  # a wrong site is not
+    unsigned = problems({"w_1": document(allowed_domains=[], sign_in="signed_in")}, draft=True)
+    assert unsigned[0].endswith("needs its identity settings")  # the rest of the document is still checked
+    with pytest.raises(ValueError, match="at least one site"):
+        parse("w_1", 1, document(allowed_domains=[]))  # the gateway never serves one

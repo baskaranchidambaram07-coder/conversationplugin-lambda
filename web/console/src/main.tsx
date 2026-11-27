@@ -1,4 +1,4 @@
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/roboto/wdth.css"; // Roboto with its width axis: the board voice and the titles are set narrower
 import "./styles.css";
 
 import { StrictMode } from "react";

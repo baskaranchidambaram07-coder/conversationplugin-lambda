@@ -335,6 +335,55 @@ def served(database_url, widget_id: str) -> int:
         return chat.get(f"/v1/widgets/{widget_id}/config").status_code
 
 
+def test_a_draft_may_wait_for_its_sites_but_is_not_published_without_one(world, database_url):
+    signed = bearer(world, "admin_a")
+    siteless = document(tenant_id=world.a, allowed_domains=[])
+    made = world.post(f"/admin/v1/tenants/{world.a}/widgets", json={"document": siteless}, headers=signed)
+    widget_id = made.json()["widget_id"]
+    assert made.status_code == 201
+
+    refused = world.post(f"/admin/v1/widgets/{widget_id}/publish", json={"revision": 1}, headers=signed)
+    assert refused.status_code == 400 and refused.json()["faults"][0].startswith(f"{widget_id}: allowed_domains: ")
+    assert served(database_url, widget_id) == 404
+    draft = f"/admin/v1/widgets/{widget_id}/draft"
+    renamed = {**siteless, "public": {**PUBLIC, "title": "Still no site"}}
+    assert world.put(draft, json={"revision": 1, "document": renamed}, headers=signed).json() == {"revision": 2}
+
+    sited = {**renamed, "allowed_domains": ["https://www.example.org"]}
+    assert world.put(draft, json={"revision": 2, "document": sited}, headers=signed).json() == {"revision": 3}
+    assert world.post(f"/admin/v1/widgets/{widget_id}/publish", json={"revision": 3}, headers=signed).json() == {
+        "version": 1
+    }
+    assert served(database_url, widget_id) == 200
+
+
+def test_the_page_check_says_whether_visitors_can_get_the_chat_there_yet(world, monkeypatch):
+    signed = bearer(world, "admin_a")
+    world.app.state.gateway = "https://chat.example.net"
+
+    async def fetched(client, page, sites):  # the fence and the reading are tested in test_install.py
+        if not admin.install.allowed_by(page, sites):
+            raise admin.install.Refused("the page is not on one of this widget's allowed sites")
+        return page, {}, ""
+
+    monkeypatch.setattr(admin.install, "fetch", fetched)
+    made = world.post(f"/admin/v1/tenants/{world.a}/widgets", json={"document": titled(world, "Draft")}, headers=signed)
+    widget_id = made.json()["widget_id"]
+
+    def checked(page: str) -> list[tuple[str, bool]]:
+        body = world.post(f"/admin/v1/widgets/{widget_id}/install-check", json={"page": page}, headers=signed).json()
+        return [(check["check"], check["ok"]) for check in body["checks"]]
+
+    assert checked("https://www.example.org/")[-1] == ("live", False)  # the page may be ready; nothing shows yet
+    world.post(f"/admin/v1/widgets/{widget_id}/publish", json={"revision": 1}, headers=signed)
+    assert checked("https://www.example.org/")[-1] == ("live", True)
+
+    wider = {**titled(world, "Draft"), "allowed_domains": ["https://www.example.org", "https://new.example.org"]}
+    world.put(f"/admin/v1/widgets/{widget_id}/draft", json={"revision": 1, "document": wider}, headers=signed)
+    assert checked("https://new.example.org/")[-1] == ("live", False)  # allowed in the draft only
+    assert checked("https://elsewhere.example/") == [("page", False), ("live", True)]
+
+
 def test_a_deleted_widget_is_not_served_nor_shown_and_a_release_does_not_bring_it_back(world, database_url):
     signed, widget = bearer(world, "admin_a"), f"w_{world.a}"
     assert served(database_url, widget) == 200

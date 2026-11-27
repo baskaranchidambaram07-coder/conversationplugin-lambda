@@ -7,24 +7,38 @@ related_targets: []
 
 # Admin console (web/console)
 
-Mode: Operate. Audience: customer administrators (and our platform administrators) setting up a widget without an engineer, mostly once per widget, then returning to change the look or roll back. Job: get a widget from nothing to live on their site, inside the 60-minute promise, and keep it right afterwards. Constraints: WCAG 2.2 AA with full keyboard use; 360px to wide desktop; nothing secret shown after saving; the console cannot be framed; the chat's own component draws the preview; fonts self-hosted (font-src 'self'). The `@purple-fabric/ui` package cannot be installed yet, so the design language's token values are written out at the top of `styles.css` and its components are not used.
+Mode: Operate. Audience: customer administrators (and our platform administrators) setting up a widget without an engineer, mostly once per widget, then returning to change the look or roll back. Job: get a widget from nothing to live on their site, inside the 60-minute promise, and keep it right afterwards. Constraints: WCAG 2.2 AA with full keyboard use; 320px to wide desktop; nothing secret shown after saving; the console cannot be framed; the chat's own component draws the preview; fonts self-hosted (font-src 'self'), no inline styles. The PF design language is a guide here, not a rule (the owner's word, 27 November 2026): its slate, cobalt, Roboto and corners stay; its cards-on-canvas arrangement does not.
+
+Why it was redesigned: the owner found the interim re-skin plain and dated, asked for a fluid design, and had twice put a script tag on a site and seen no assistant, because nothing said the widget was not live.
 
 ## Direction contract
 
-THESIS: A working admin in the PF design language (PFDL 2.3.0, its Cobalt theme), so the console reads as one of the organisation's own products: white cards on a slate canvas, one cobalt primary, flat surfaces. It refuses its earlier indigo and graphite look, a shadow under cards and controls, and any second accent.
+THESIS: The console is the product's concourse: one board line says, in the same place on every page, whether visitors can see the assistant, and one calling-points line runs from the agent down to Go live. It refuses the boxed admin: cards on a grey canvas, a row-of-circles stepper, hero-number tiles, a last tab that hides publishing.
 
-OWN-WORLD: Canvas #f1f5f9, cards #ffffff, ink #0f172a, muted #606f86, hairlines #e2e8f0, field edges #77879d. Primary #0047ab under white text; its soft fill #e8f1fe marks the current widget, the chosen tile and a pressed toggle. Dark: canvas #070c1e, cards #121b2d, primary #3870be. Green #15803d, amber #c2410c and red #c81b3f mean state and nothing else. Roboto, 14px at 1.5 with tabular figures; the page title 20 to 24px at 700, card titles 17px at 500, buttons 600. Controls 8px, cards 12px. Shadows only under the account menu and the chat preview.
+OWN-WORLD: A deep cobalt-navy board (#0b1a3b, #0e1830 in the dark) carries the top bar and the status line in both themes; the page under it is white (#070c1e in the dark) with no cards. Three lamps: a lit green disc for live, an amber half disc for changes waiting, a hollow ring for not live. Roboto throughout; the board voice is Roboto at 84% width, 600, capitals, for state words only; titles at 88% width, 700; headings at 92%. The journey line is ink, 2px, solid behind and dashed ahead. Cobalt only on what can be pressed or is chosen. Controls 8px.
 
-STORY: The administrator sees where each widget stands, does the one next thing, watches the chat change as they type, and reaches Go live knowing how many minutes it took.
+STORY: The administrator always knows whether visitors can see the assistant, does the one next thing down the line, and ends by publishing.
 
-FIRST VIEWPORT: Top bar: product name with "Console", tenant switcher, theme switch (System, Light, Dark), who is signed in. Widgets in a 280px column with name and state. Work area: widget name and its sites line, then a horizontal stepper of the six stations (numbered circles, checks when done, minutes under each, time left at its end), then the current station's card: the form at left, the live chat preview at 400px at right, primary action at the form's foot.
+FIRST VIEWPORT: The navy top bar: product, organisation, theme, account. Under it the board line, full width: lamp, state word, one sentence, one action. On the page: a way back, the widget's title and its two views, then the calling-points line down the left with five stops (Agent, Who may chat, Look, Sites and install, Go live), each closed stop one row that sums up what it holds; the open stop's settings under its name at a held measure of 680px, the chat's preview floating at the far right over the round button that opens it. The line ends in the lamp. Signature interaction: a state that changes turns its cell over once, as a board's flap does; an opened stop's settings rise 8px into place.
 
-FORM: The organisation's own design language, pinned by the user in words on 20 November 2026 ("re-design the widget ui and console ui properly as per the new skill", then "do the interim re-skin"); the roll ran for the record and the pin beats it. seed:05c98d06db0a0382
+FORM: The departures board and its calling-points line, candidate 5 of 7 on the grounded list (assigned by the roll). The brief pins the PF family, so the board's black and amber are translated into PF's navy slate and state colours. seed:c9a80a050b7d531f
+
+Raised by the hand it beat:
+- Fixed cell (split-flap board): state sits in one cell on every page and row; a change swaps the word and the lamp, never the layout.
+- Next decision only (terminal wayfinding): each page signs one next action, with its minutes.
+- Action-only cobalt (warm consumer app): cobalt appears only on what can be pressed.
+- Held measure (centre-rail setting): forms hold their measure; extra width goes to the preview and the margin.
+- Held change (boarding pass and gate board): "changes waiting" stays lit until published; it is never a passing message.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+## Finish
+
+Reviewed on 27 November 2026 by the finish reviewer from captures at 1440, 1280, 900 and 390px in both themes: "fix" with eight material fixes, all made; two verdict passes; "ship" on the scored fixes. Recorded in DESIGN.md and its sidecar the same day. Never evidenced in a still, so still to be looked at in a browser: the flap and the rise, the board line's action bringing an open stop back into view, and focus, error and loading states.
+
 ## Unresolved
 
-- A widget already live opens on its track at Go live, with its settings, install and versions one click from any station.
-- Rebuild the console on `@purple-fabric/ui` (its app frame, fields and buttons) once the package can be installed; until then these are the console's own parts in the design language's colours, type and corners.
-- The design language writes status words in lowercase ("live"); the console's state words stay capitalised because the same strings serve as headings and labels.
+- On a phone the chat's preview sits under the whole Look form, far from the fields it reflects, as it did before the redesign.
+- The board line does not stay at the top on a phone or a short window; there the state is said at the top of each page and at the end of the line.
+
+- Rebuild the console on `@purple-fabric/ui` once the package can be installed, if the owner then wants the design language's own components back.

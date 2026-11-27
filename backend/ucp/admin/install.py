@@ -1,6 +1,6 @@
 """The console's installation checker (M9-T5): fetches one page of the customer's site, as a visitor's browser would,
 and says whether the chat can appear there: the page answers, it carries the script tag for this widget, its
-content policy lets the chat in, and the site is one the widget allows.
+content policy lets the chat in, the site is one the widget allows, and the widget is live for that site.
 
 Our server fetches a page an administrator names, so the fetch is fenced: only a page on one of the widget's own
 allowed sites, over https (plain http only to this machine, as the widget rules allow for development); never an
@@ -119,3 +119,15 @@ def checks(page: str, headers: dict[str, str], html: str, widget_id: str, gatewa
     else:
         found.append({"check": "policy", "ok": True, "detail": "the page sets no content policy"})
     return found
+
+
+def live_check(page: str | None, live_sites: list[str] | None) -> dict:
+    """Whether visitors can get the chat now. A page can pass every other check and still show nothing: only a
+    published widget is served, and only to the sites of its live version, whatever the draft allows. `live_sites`
+    is None for a widget never published; `page` is the page fetched, or None when it could not be."""
+    if live_sites is None:
+        return {"check": "live", "ok": False, "detail": "this widget is not live yet; publish it on Go live"}
+    if page and not allowed_by(page, live_sites):
+        detail = "this site is only in the draft; publish the changes on Go live"
+        return {"check": "live", "ok": False, "detail": detail}
+    return {"check": "live", "ok": True, "detail": None}

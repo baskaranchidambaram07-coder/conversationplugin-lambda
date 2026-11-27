@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, model_validator
 
 from ucp import database
 from ucp.identity import Identity
@@ -71,6 +71,14 @@ def _origin(value: str) -> str:
 type Origin = Annotated[str, AfterValidator(_origin)]
 
 
+def _sites(value: list[str], info: ValidationInfo) -> list[str]:
+    """A draft still being set up may wait for its sites (the console asks for them late); nothing is published,
+    rolled back to or served without one."""
+    if not value and not (info.context or {}).get("draft"):
+        raise ValueError("name at least one site that may show the chat")
+    return value
+
+
 class Limits(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -88,7 +96,7 @@ class WidgetDocument(BaseModel):
 
     tenant_id: Id
     public: dict = Field(description="WidgetConfig without `v` and `widget_id`.")
-    allowed_domains: Annotated[list[Origin], Field(min_length=1)]
+    allowed_domains: Annotated[list[Origin], AfterValidator(_sites)]
     sign_in: Literal["anonymous", "signed_in", "both"]
     agent_profile: Id = Field(description="The name of a connection profile held in the secret store.")
     identity: Identity | None = Field(default=None, description="How signed-in visitors prove who they are.")
@@ -162,8 +170,9 @@ def filled(value, environ):
     return _SETTING.sub(lambda found: environ[found.group(1)], value)
 
 
-def problems(widgets: dict[str, dict]) -> list[str]:
-    """Every reason a file of widgets cannot be published, one line each, naming the widget and the field."""
+def problems(widgets: dict[str, dict], *, draft: bool = False) -> list[str]:
+    """Every reason a file of widgets cannot be published, one line each, naming the widget and the field. As a
+    draft, a widget may have no site yet."""
     found = []
     for widget_id, document in widgets.items():
         public = document.get("public") if isinstance(document, dict) else None
@@ -172,7 +181,7 @@ def problems(widgets: dict[str, dict]) -> list[str]:
             checks.append((WidgetConfig, {"v": 1, "widget_id": widget_id, **public}, "public."))
         for model, value, prefix in checks:
             try:
-                model.model_validate(value)
+                model.model_validate(value, context={"draft": draft})
             except ValidationError as error:
                 found += [f"{widget_id}: {prefix}{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()]
     return found

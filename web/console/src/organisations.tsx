@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ApiProblem, call } from "./api";
 import { Faults, Field } from "./editors";
 import { strings as t } from "./strings";
+import { Glyph, ICON, onRoute } from "./ui";
 
 export type Made = { tenant_id: string; name: string };
 
@@ -27,10 +28,14 @@ export function NewOrganisation({ onCreated, onProblem }: { onCreated: (made: Ma
   }
 
   return (
-    <>
+    <div className="page">
+      <a className="back" href="/" onClick={onRoute("/")}>
+        <Glyph path={ICON.back} />
+        {t.allWidgets}
+      </a>
       <h1>{t.newOrganisation}</h1>
       <p className="sub">{t.newOrganisationIntro}</p>
-      <section className="card stop" aria-label={t.newOrganisation}>
+      <section className="alone" aria-label={t.newOrganisation}>
         <form
           className="editor"
           noValidate
@@ -63,7 +68,7 @@ export function NewOrganisation({ onCreated, onProblem }: { onCreated: (made: Ma
           </div>
         </form>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -113,7 +118,7 @@ export function Deletion(props: {
             )}
           </Field>
           <div className="actions">
-            <button type="submit" className="primary" disabled={typed.trim() !== name || busy}>
+            <button type="submit" className="primary danger" disabled={typed.trim() !== name || busy}>
               {busy ? t.deleting : t.confirmDelete(name)}
             </button>
             <button
