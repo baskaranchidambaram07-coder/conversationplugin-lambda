@@ -907,6 +907,7 @@ code {
   font-stretch: 92%;
   line-height: 1.3;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .widgets small {
@@ -933,10 +934,6 @@ code {
   transition: translate 0.2s var(--ease);
 }
 
-/* A live widget has no next thing: on a phone, where the next thing has a line of its own, its arrow goes. */
-.onward.bare {
-  display: none;
-}
 
 .widgets a:hover .onward .glyph {
   translate: 3px 0;
@@ -2274,9 +2271,7 @@ details[open] > summary::after {
     margin: 0;
   }
 
-  .onward,
-  .onward.bare {
-    display: inline-flex;
+  .onward {
     justify-self: end;
   }
 
@@ -2406,6 +2401,16 @@ details[open] > summary::after {
 
   .voice {
     padding-inline-start: 0;
+  }
+
+  /* A live widget has no next thing to name: its arrow sits at the end of its name's line. */
+  .widgets a:has(.bare) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "state state" "title next" "meta meta";
+  }
+
+  .onward.bare {
+    margin: 0;
   }
 
   .step:not(.open) > .step-head .says {
