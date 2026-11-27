@@ -162,10 +162,10 @@ platform did, so the entry reads them once per instance and sets the same `UCP_*
 - [x] Backend: files in S3, verdict from the scan's tag, the two-step upload, ClamAV removed
 - [x] Backend: voice link; the voice socket removed
 - [x] Backend: Lambda entry (secrets, headers, connections), `ops` function
-- [ ] Chat: upload in three steps, voice straight to Transcribe, body hash
+- [x] Chat: upload in three steps, voice straight to Transcribe, body hash
 - [ ] Console: redesign
 - [x] Infrastructure: Terraform, IAM policies, packaging, scripts (validated; not yet built on AWS)
 - [ ] Pipeline: CI written, not yet run; its own release to dev is a later step
-- [ ] Guides: setup, tech stack and costs done; threat model and voice guide to follow
-- [ ] Pushed to GitHub, pipeline green
+- [x] Guides: setup, tech stack, costs, threat model, voice
+- [ ] Pushed to GitHub (done); pipeline green (browser journeys still to pass)
 - [ ] Built on AWS dev, smoke suite passing (needs section 6, step 1)
